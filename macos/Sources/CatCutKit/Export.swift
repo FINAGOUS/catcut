@@ -571,6 +571,20 @@ public enum MP4BoxEditor {
         children(of: box, in: data).first { $0.type == type }
     }
 
+    /// Sample entries of an `stsd` box. The stsd payload starts with
+    /// 4 bytes version/flags + 4 bytes entry_count — parsing children
+    /// from the payload start (as `children(of:)` does) reads those 8
+    /// bytes as a bogus box spanning the whole payload, so the "entry"
+    /// found was never the real avc1 entry: sv3d landed after avc1
+    /// instead of inside it, and the size patch corrupted the stsd
+    /// header (that is why S4c's spherical test saw no sv3d and a
+    /// 0x0 probe). Entries live after the 8-byte header.
+    static func sampleEntries(in stsd: Box, data: Data) -> [Box] {
+        let start = stsd.payloadOffset + 8
+        guard start + 8 <= stsd.end else { return [] }
+        return parseBoxes(in: data, range: start..<min(stsd.end, data.count))
+    }
+
     /// Recursively collects every box of the given types under `box`.
     static func collect(_ types: Set<String>, under box: Box, in data: Data, into out: inout [Box]) {
         for child in children(of: box, in: data) {
@@ -632,7 +646,23 @@ public enum MP4BoxEditor {
             }
         }
         guard let videoTrack else {
-            throw ExportError.chapterInjectionFailed("no video track in file")
+            // Diagnostic detail: the chapter test hit this on a factory
+            // file that AVFoundation reads fine, so report exactly what
+            // the parser saw instead of a bare "no video track".
+            let topTypes = parseBoxes(in: data, range: 0..<data.count).map { $0.type }
+            let moovChildren = children(of: moov, in: data).map { $0.type }
+            var trakInfo: [String] = []
+            for trak in children(of: moov, in: data).filter({ $0.type == "trak" }) {
+                let hasTkhd = findChild("tkhd", in: trak, data: data) != nil
+                let mdia = findChild("mdia", in: trak, data: data)
+                let hdlr = mdia.flatMap { findChild("hdlr", in: $0, data: data) }
+                let handler = hdlr.map {
+                    String(bytes: data[($0.payloadOffset + 8)..<min($0.payloadOffset + 12, data.count)], encoding: .ascii) ?? "?"
+                } ?? "?"
+                trakInfo.append("tkhd=\(hasTkhd) mdia=\(mdia != nil) hdlr=\(hdlr != nil) handler=\(handler)")
+            }
+            throw ExportError.chapterInjectionFailed(
+                "no video track in file; top=\(topTypes) moovChildren=\(moovChildren) traks=[\(trakInfo.joined(separator: "; "))]")
         }
         return MovieInfo(
             moov: moov, timescale: timescale, duration: duration,
@@ -982,7 +1012,7 @@ public enum MP4BoxEditor {
               let stsd = findChild("stsd", in: stbl, data: data) else {
             throw ExportError.sphericalInjectionFailed("video sample table not found")
         }
-        let entries = children(of: stsd, in: data)
+        let entries = sampleEntries(in: stsd, data: data)
         guard let entry = entries.first else {
             throw ExportError.sphericalInjectionFailed("no sample entry in stsd")
         }
@@ -1020,7 +1050,7 @@ public enum MP4BoxEditor {
               let minf = findChild("minf", in: mdia, data: data),
               let stbl = findChild("stbl", in: minf, data: data),
               let stsd = findChild("stsd", in: stbl, data: data),
-              let entry = children(of: stsd, in: data).first else { return false }
+              let entry = sampleEntries(in: stsd, data: data).first else { return false }
         let payload = data[entry.payloadOffset..<entry.end]
         guard let range = payload.range(of: Data("sv3d".utf8)) else { return false }
         // The 4 bytes before the type are the box size; expect 106.
