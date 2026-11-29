@@ -339,9 +339,31 @@ public enum S3LayerPrepass {
                 }
             }
         }
-        if let beauty = settings.beauty, let mask = settings.keying?.portraitMask {
-            let resampled = resampleMask(mask, toWidth: width, toHeight: height)
-            BufferOps.applyBeauty(&pixels, width: width, height: height, mask: resampled, settings: beauty)
+        if let beauty = settings.beauty {
+            if let tracked = settings.trackedBeauty {
+                // S8 §1.3-3: beauty follows the tracked face. The mask is
+                // built from the held face rect at this frame's SOURCE
+                // time (tracking follows media frames); when no face has
+                // ever been found the mask is nil and beauty applies
+                // nowhere — it never invents a face, and does not fall
+                // back to the static mask while a tracked plan is set.
+                if let mask = tracked.mask(at: layer.sourceTimeSeconds, width: width, height: height) {
+                    BufferOps.applyBeauty(&pixels, width: width, height: height, mask: mask, settings: beauty)
+                }
+            } else if let mask = settings.keying?.portraitMask {
+                let resampled = resampleMask(mask, toWidth: width, toHeight: height)
+                BufferOps.applyBeauty(&pixels, width: width, height: height, mask: resampled, settings: beauty)
+            }
+        }
+        // S8 §1.3-2: trackable local colour windows, graded locally at
+        // each window's held centre for this frame's source time.
+        // Runs after the global grade and beauty, before the shape mask.
+        if let plans = settings.localColourWindows {
+            for plan in plans {
+                if let centre = plan.centreHolding(at: layer.sourceTimeSeconds) {
+                    applyLocalColourWindow(&pixels, width: width, height: height, window: plan.window, centre: centre)
+                }
+            }
         }
         if let shape = settings.shapeMask {
             BufferOps.applyShapeMask(&pixels, width: width, height: height, mask: shape, layerRect: layer.rect, clipLocalTime: t)
