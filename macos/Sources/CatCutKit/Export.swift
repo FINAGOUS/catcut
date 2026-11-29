@@ -1223,7 +1223,7 @@ public enum Exporter {
         // retries all stall. A 20s gap between attempts lets the window
         // clear. Fewer attempts for 4K/8K: their per-wait timeout is
         // already 120s, so 2 attempts still span the window.
-        let maxAttempts = preset.width * preset.height > 8_000_000 ? 2 : 4
+        let maxAttempts = settings.preset.width * settings.preset.height > 8_000_000 ? 2 : 4
         var lastError: Error?
         for attempt in 1...maxAttempts {
             do {
