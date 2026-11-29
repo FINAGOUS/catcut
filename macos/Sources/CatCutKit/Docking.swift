@@ -8,6 +8,8 @@ public enum PanelID: String, Codable, CaseIterable, Hashable, Identifiable {
     /// S3 panels: colour, mask & keying, camera. They dock in the
     /// inspector column as tabs (see ContentView) and can float.
     case color, maskKeying, camera
+    /// S4 panels: mixer, audio effects, subtitles. Same tab column.
+    case mixer, audioEffects, subtitles
 
     public var id: String { rawValue }
 
@@ -20,6 +22,9 @@ public enum PanelID: String, Codable, CaseIterable, Hashable, Identifiable {
         case .color: return "Color"
         case .maskKeying: return "Mask & Keying"
         case .camera: return "Camera"
+        case .mixer: return "Mixer"
+        case .audioEffects: return "Audio Effects"
+        case .subtitles: return "Subtitles"
         }
     }
 }
@@ -87,6 +92,9 @@ public struct WorkspaceState: Codable, Equatable {
                 .color: PanelState(docked: true, frame: CodableRect(x: 0, y: 0, width: 320, height: 600)),
                 .maskKeying: PanelState(docked: true, frame: CodableRect(x: 0, y: 0, width: 320, height: 600)),
                 .camera: PanelState(docked: true, frame: CodableRect(x: 0, y: 0, width: 320, height: 600)),
+                .mixer: PanelState(docked: true, frame: CodableRect(x: 0, y: 0, width: 320, height: 600)),
+                .audioEffects: PanelState(docked: true, frame: CodableRect(x: 0, y: 0, width: 320, height: 600)),
+                .subtitles: PanelState(docked: true, frame: CodableRect(x: 0, y: 0, width: 320, height: 600)),
             ],
             activePreset: "edit",
             mainWindowFrame: nil,
@@ -295,6 +303,9 @@ public final class DockingManager: NSObject, ObservableObject, NSWindowDelegate 
         case .color: return AnyView(ColorPanelView())
         case .maskKeying: return AnyView(MaskKeyingPanelView())
         case .camera: return AnyView(CameraPanelView())
+        case .mixer: return AnyView(MixerPanelView())
+        case .audioEffects: return AnyView(AudioEffectsPanelView())
+        case .subtitles: return AnyView(SubtitlePanelView())
         }
     }
 
