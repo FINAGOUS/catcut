@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 import CatCutKit
 
-/// CatCut macOS — S6 AI automation entry point.
+/// CatCut macOS — S7 final verification + gap closure entry point.
 /// `--smoke-test` prints a line and exits 0 (used by CI, no windows opened).
 /// `--version` prints the version and exits 0.
 @main
@@ -17,7 +17,7 @@ struct CatCutMain: App {
             exit(0)
         }
         if args.contains("--version") {
-            print("CatCut macOS 0.7.0 (S6 AI automation)")
+            print("CatCut macOS 0.8.0 (S7 final verification)")
             exit(0)
         }
     }
