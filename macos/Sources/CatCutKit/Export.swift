@@ -1551,10 +1551,10 @@ public enum Exporter {
             chaptersWritten: chaptersWritten,
             sphericalWritten: sphericalWritten,
             fileSizeBytes: fileSize,
+            warnings: warnings,
             interpolatedFrames: settings.interpolationTargetFps == nil ? 0 : ExportInterpolationPlan(
                 durationSeconds: duration, sourceFps: fps, targetFps: outputFps).interpolatedFrameCount,
-            upscaleScale: settings.upscale?.scale,
-            warnings: warnings)
+            upscaleScale: settings.upscale?.scale)
     }
 
     // MARK: Subtitle-only export
