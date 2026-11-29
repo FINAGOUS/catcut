@@ -316,9 +316,17 @@ final class S7Tests: XCTestCase {
         viewModel.rippleDeleteSelected()
         XCTAssertNil(viewModel.lastError)
         XCTAssertTrue(viewModel.document.mainStoryline.isEmpty)
+        // The link break skips the linked-audio deletion, but the audio's
+        // anchor is gone, so deleteMain moves it to the "Disconnected"
+        // secondary storyline at its absolute position (disconnect escape) —
+        // it survives there, it is not in connectedClips any more.
+        let disconnected = viewModel.document.secondaryStorylines
+            .first { $0.name == "Disconnected" }?.clips ?? []
         XCTAssertTrue(
-            viewModel.document.connectedClips.contains { $0.clip.id == audioId },
-            "Alt-held delete must keep the linked audio clip")
+            disconnected.contains { $0.id == audioId },
+            "Alt-held delete must keep the linked audio clip (in Disconnected)")
+        XCTAssertFalse(
+            viewModel.document.connectedClips.contains { $0.clip.id == audioId })
     }
 
     func testRippleDeleteWithoutAltDeletesLinkedAudio() throws {
@@ -329,6 +337,9 @@ final class S7Tests: XCTestCase {
         viewModel.rippleDeleteSelected()
         XCTAssertNil(viewModel.lastError)
         XCTAssertFalse(viewModel.document.connectedClips.contains { $0.clip.id == audioId })
+        // Without Alt the linked audio is deleted outright, not disconnected.
+        XCTAssertFalse(viewModel.document.secondaryStorylines
+            .flatMap { $0.clips }.contains { $0.id == audioId })
     }
 
     // MARK: (d) Non-modal background export
