@@ -212,8 +212,8 @@ public enum TextStylePresets {
             id: "cinema-title", name: "Cinema Title",
             fontName: "Helvetica-Light", fontSize: 72,
             fill: .white,
-            shadowBlur: 2, shadowOffsetX: 0, shadowOffsetY: 2, tracking: 4,
-            positionY: 0.42),
+            shadowBlur: 2, shadowOffsetX: 0, shadowOffsetY: 2,
+            positionY: 0.42, tracking: 4),
         TextStyle(
             id: "neon-night", name: "Neon Night",
             fontName: "Helvetica-Bold", fontSize: 52, bold: true,
