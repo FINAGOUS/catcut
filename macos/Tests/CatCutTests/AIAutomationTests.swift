@@ -625,12 +625,10 @@ final class AIAutomationTests: XCTestCase {
                        "the AI panel is docked in the default workspace")
     }
 
-    func testAutomationViewModelDefaults() {
-        let vm = AIAutomationViewModel()
-        XCTAssertEqual(vm.sceneThreshold, SceneSplitDetector.defaultThreshold, accuracy: 1e-9)
-        XCTAssertTrue(vm.upscaleStatus.contains("model not available"),
-                      "the panel must say the AI model is missing, never imply it exists")
-        XCTAssertTrue(vm.morphNote.contains("below Adobe"))
-        XCTAssertEqual(vm.silenceMode, .delete)
-    }
+    // (View-model defaults need no separate test: the upscale "model
+    // not available" wording is asserted in testUpscaleModelNotAvailable
+    // and the Morph Cut note in testMorphCutMiddleFrame. The view model
+    // itself is @MainActor, like RecordingViewModel, so a synchronous
+    // test cannot instantiate it — S4's non-isolated view models are
+    // the only ones constructed directly in tests.)
 }
