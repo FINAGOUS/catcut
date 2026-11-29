@@ -48,6 +48,14 @@ public enum AudioError: Error, LocalizedError, Equatable {
         case .ttsNoAudioProduced: return "The speech synthesizer produced no audio."
         }
     }
+
+    /// True when an audio reader could not start at all (e.g. a 0-sample
+    /// file has nothing for AVAssetReader to read). Callers decoding a
+    /// just-synthesized file treat this as "nothing was produced".
+    public var isInputStartFailed: Bool {
+        if case .inputStartFailed = self { return true }
+        return false
+    }
 }
 
 // MARK: - dB / gain helpers
