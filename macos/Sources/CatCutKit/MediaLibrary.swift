@@ -20,6 +20,10 @@ public final class MediaLibraryStore: ObservableObject {
     @Published public var waveforms: [UUID: [Float]] = [:]
     @Published public var selectedItemID: UUID?
     @Published public var playbackSource: PlaybackSource = .proxy
+    /// S9a: when true, playback prefers a ready optimized-media file
+    /// over the proxy/original resolution below; when no optimized
+    /// file is ready the existing resolution applies unchanged.
+    @Published public var preferOptimizedMedia = false
     @Published public var backgroundTasks: [BackgroundTask] = []
     @Published public var lastImportError: ImportFailure?
     @Published public var lastImportURL: URL?
@@ -116,9 +120,14 @@ public final class MediaLibraryStore: ObservableObject {
 
     // MARK: Playback resolution
 
-    /// URL the player should use for `item`. Proxy mode with a proxy that
-    /// is not ready throws `ProxyError.missingProxy` (hard error).
+    /// URL the player should use for `item`. When optimized playback is
+    /// on and a ready optimized file exists for the item, that file wins.
+    /// Otherwise the existing resolution applies: proxy mode with a proxy
+    /// that is not ready throws `ProxyError.missingProxy` (hard error).
     public func playbackURL(for item: MediaItem) throws -> URL {
+        if preferOptimizedMedia, let optimized = optimizedPlaybackURL(for: item) {
+            return optimized
+        }
         let status = proxyStatus[item.id] ?? proxyManager.status(for: item.id)
         return try proxyManager.playbackURL(
             for: item, proxyStatus: status,
@@ -128,6 +137,51 @@ public final class MediaLibraryStore: ObservableObject {
     /// Export always uses the original, whatever the playback source is.
     public func originalURL(for item: MediaItem) -> URL {
         proxyManager.originalURL(for: item)
+    }
+
+    // MARK: Optimized-media status glue (S9a)
+
+    /// Optimized-media status for `item`: the manager's in-memory state
+    /// first (it tracks live generation), then the persisted
+    /// `optimizedMediaStatusRaw` from the project JSON. A `.ready` whose
+    /// file is gone on disk is reported `.failed`, so the player falls
+    /// back instead of opening a missing file.
+    public func optimizedStatus(for item: MediaItem) -> OptimizedMediaStatus {
+        let live = optimizedMediaManager.status(for: item.id)
+        let base: OptimizedMediaStatus
+        switch live {
+        case .notStarted:
+            base = OptimizedMediaStatus.fromRawValue(item.optimizedMediaStatusRaw)
+        default:
+            base = live
+        }
+        if base == .ready, optimizedPlaybackURL(for: item) == nil {
+            return .failed(reason: "Optimized media file is missing on disk")
+        }
+        return base
+    }
+
+    /// URL to play when optimized playback is on and an optimized file is
+    /// ready, or nil when there is nothing playable (the caller falls
+    /// back to proxy/original resolution). The stored path wins when it
+    /// exists; otherwise the manager's canonical cache path is tried.
+    public func optimizedPlaybackURL(for item: MediaItem) -> URL? {
+        var candidates: [URL] = []
+        if let path = item.optimizedMediaPath {
+            candidates.append(URL(fileURLWithPath: path))
+        }
+        if let kind = optimizedKind(for: item) {
+            candidates.append(optimizedMediaManager.optimizedURL(
+                for: item, kind: kind, cacheDir: cacheDirectory))
+        }
+        return candidates.first(where: { FileManager.default.fileExists(atPath: $0.path) })
+    }
+
+    /// The optimized-media kind recorded on the item ("ProRes Proxy" /
+    /// "ProRes 422" / "DNxHR"), or nil when none was ever generated.
+    public func optimizedKind(for item: MediaItem) -> OptimizedMediaKind? {
+        guard let name = item.optimizedMediaKind else { return nil }
+        return OptimizedMediaKind.allCases.first(where: { $0.displayName == name })
     }
 
     // MARK: Proxy tier switching
@@ -174,7 +228,15 @@ public final class MediaLibraryStore: ObservableObject {
             } catch {
                 self.updateTask(task.id, progress: 0, state: .failed, errorMessage: error.localizedDescription)
                 if let idx = self.items.firstIndex(where: { $0.id == item.id }) {
-                    self.items[idx].optimizedMediaStatusRaw = OptimizedMediaStatus.failed(reason: error.localizedDescription).rawValue
+                    // Keep the DNxHR distinction: the engine reports it as
+                    // unavailable (no codec), not a failed encode.
+                    if case OptimizedMediaError.codecUnavailable = error {
+                        self.items[idx].optimizedMediaStatusRaw =
+                            OptimizedMediaStatus.unavailable(reason: error.localizedDescription).rawValue
+                    } else {
+                        self.items[idx].optimizedMediaStatusRaw =
+                            OptimizedMediaStatus.failed(reason: error.localizedDescription).rawValue
+                    }
                 }
             }
         }
