@@ -716,24 +716,32 @@ public enum MP4BoxEditor {
         // moov header is rewritten at the end; work on the payload.
         var payload = Data(moovData.dropFirst(info.moov.headerSize))
         // 1) Insert tref into the video trak (after its tkhd box).
+        // Children live AFTER the trak's own header: parsing from offset
+        // 0 returns the trak itself as the first "child", so the old code
+        // never found tkhd, prepended tref, and the size rewrite below
+        // turned the whole video trak into a fake "tref" box — the
+        // chapter test's file came back with moov children
+        // [mvhd, tref, trak(text)] and no video track at all.
         let videoRelOffset = info.videoTrack.offset - info.moov.offset - info.moov.headerSize
         let videoTrakData = Data(payload[videoRelOffset..<(videoRelOffset + info.videoTrack.size)])
-        var newVideoTrak = Data()
-        let trakChildren = parseBoxes(in: videoTrakData, range: 0..<videoTrakData.count)
+        var newVideoTrakPayload = Data()
+        let trakChildren = parseBoxes(in: videoTrakData, range: info.videoTrack.headerSize..<videoTrakData.count)
         var insertedTref = false
         for child in trakChildren {
-            newVideoTrak.append(videoTrakData[child.offset..<child.end])
+            newVideoTrakPayload.append(videoTrakData[child.offset..<child.end])
             if child.type == "tkhd", !insertedTref {
-                newVideoTrak.append(tref)
+                newVideoTrakPayload.append(tref)
                 insertedTref = true
             }
         }
         if !insertedTref {
             // No tkhd found (should not happen): prepend tref.
-            newVideoTrak = tref + newVideoTrak
+            newVideoTrakPayload = tref + newVideoTrakPayload
         }
-        // Rewrite the video trak's size field.
-        newVideoTrak = be32(UInt32(newVideoTrak.count)) + newVideoTrak.dropFirst(4)
+        // Rebuild the trak box properly (size + "trak" + children) —
+        // the old be32(count) + dropFirst(4) rewrite kept the first
+        // child's type ("tkhd") as the box type.
+        let newVideoTrak = box(type: "trak", payload: newVideoTrakPayload)
         payload.replaceSubrange(videoRelOffset..<(videoRelOffset + info.videoTrack.size), with: newVideoTrak)
         // 2) Append the text trak at the end of the moov payload.
         payload.append(textTrakPlaceholder)
