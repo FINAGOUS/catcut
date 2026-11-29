@@ -151,6 +151,11 @@ public struct S2Clip: Codable, Equatable {
     public var activeAlternate: Int = -1
     public var compound: CompoundRef? = nil
     public var multicam: MulticamRef? = nil
+    /// S3 colour/picture settings for this clip (grade, mask, keying,
+    /// beauty, denoise, canvas). Nil = no S3 work on this clip.
+    public var color: ColorLayerSettings? = nil
+    /// S3 authored camera motion (auto-zoom clips, screen 3D, stabilizer).
+    public var camera: CameraMotionSettings? = nil
 
     public init() {}
 
@@ -178,6 +183,8 @@ public struct S2Clip: Codable, Equatable {
         activeAlternate = c.decodeOrDefault(Int.self, forKey: .activeAlternate, default: -1)
         compound = try c.decodeIfPresent(CompoundRef.self, forKey: .compound)
         multicam = try c.decodeIfPresent(MulticamRef.self, forKey: .multicam)
+        color = try c.decodeIfPresent(ColorLayerSettings.self, forKey: .color)
+        camera = try c.decodeIfPresent(CameraMotionSettings.self, forKey: .camera)
     }
 
     public var endSeconds: Double { startSeconds + durationSeconds }
@@ -276,6 +283,8 @@ public struct TimelineDocument: Codable, Equatable {
     public var transitions: [TimelineTransition] = []
     public var roles: [String] = ClipRole.builtIn
     public var markers: [TimelineMarker] = []
+    /// S3: the cursor's own track, stored separately from the video.
+    public var cursorTrack: CursorTrack? = nil
 
     public init() {}
 
@@ -291,6 +300,7 @@ public struct TimelineDocument: Codable, Equatable {
         transitions = c.decodeOrDefault([TimelineTransition].self, forKey: .transitions, default: [])
         roles = c.decodeOrDefault([String].self, forKey: .roles, default: ClipRole.builtIn)
         markers = c.decodeOrDefault([TimelineMarker].self, forKey: .markers, default: [])
+        cursorTrack = try c.decodeIfPresent(CursorTrack.self, forKey: .cursorTrack)
     }
 
     public static func defaultTracks() -> [TimelineTrack] {
