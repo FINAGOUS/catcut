@@ -236,13 +236,13 @@ final class AudioSubtitleExportTests: XCTestCase {
     func testDenoiseReducesNoiseKeepsTone() {
         let noise = AudioSynthesis.noise(amplitude: 0.01, count: 48000) // ≈ −40 dB RMS
         let toneSamples = tone(440, amplitude: 0.1, duration: 1.0) // ≈ −23 dB RMS
-        let settings = DenoiseSettings(enabled: true, strength: 1.0, thresholdDb: -35)
+        let settings = AudioDenoiseSettings(enabled: true, strength: 1.0, thresholdDb: -35)
         let denoisedNoise = Denoiser.process(noise, sampleRate: 48000, settings: settings)
         let denoisedTone = Denoiser.process(toneSamples, sampleRate: 48000, settings: settings)
         XCTAssertLessThan(rmsDb(denoisedNoise), rmsDb(noise) - 6, "quiet noise floor must drop ≥6 dB")
         XCTAssertEqual(rmsDb(denoisedTone), rmsDb(toneSamples), accuracy: 0.5, "tone above threshold must be untouched")
         // Default OFF: identical output.
-        let off = Denoiser.process(noise, sampleRate: 48000, settings: DenoiseSettings())
+        let off = Denoiser.process(noise, sampleRate: 48000, settings: AudioDenoiseSettings())
         XCTAssertEqual(off, noise)
     }
 
