@@ -98,7 +98,7 @@ private struct MediaLibraryContentView: View {
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             for provider in providers {
                 _ = provider.loadObject(ofClass: URL.self) { object, _ in
-                    guard let url = object as? URL else { return }
+                    guard let url = object else { return }
                     Task { @MainActor in
                         await library.importFile(url: url)
                         if let error = library.lastImportError {
@@ -132,10 +132,10 @@ private struct MediaLibraryContentView: View {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
-        panel.allowedFileTypes = [
+        panel.allowedContentTypes = [
             "mp4", "mov", "m4v", "mkv", "webm", "avi", "flv", "wmv",
             "mp3", "m4a", "wav", "aif", "aiff",
-        ]
+        ].compactMap { UTType(filenameExtension: $0) }
         panel.begin { response in
             guard response == .OK else { return }
             Task { @MainActor in
