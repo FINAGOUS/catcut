@@ -2031,6 +2031,11 @@ public struct ColorLayerSettings: Codable, Equatable {
     public var beauty: BeautySettings?
     public var denoise: DenoiseSettings?
     public var canvas: CanvasComposition?
+    /// S8: trackable local colour windows (plan §1.3-2). Nil = none.
+    public var localColourWindows: [LocalColourWindowPlan]? = nil
+    /// S8: tracked beauty plan (plan §1.3-3). Nil = beauty uses the
+    /// static portrait mask, as before.
+    public var trackedBeauty: TrackedBeautyPlan? = nil
 
     public init(
         grade: AdvancedColor = AdvancedColor(),
@@ -2039,7 +2044,9 @@ public struct ColorLayerSettings: Codable, Equatable {
         keying: KeyingSettings? = nil,
         beauty: BeautySettings? = nil,
         denoise: DenoiseSettings? = nil,
-        canvas: CanvasComposition? = nil
+        canvas: CanvasComposition? = nil,
+        localColourWindows: [LocalColourWindowPlan]? = nil,
+        trackedBeauty: TrackedBeautyPlan? = nil
     ) {
         self.grade = grade
         self.shapeMask = shapeMask
@@ -2048,11 +2055,14 @@ public struct ColorLayerSettings: Codable, Equatable {
         self.beauty = beauty
         self.denoise = denoise
         self.canvas = canvas
+        self.localColourWindows = localColourWindows
+        self.trackedBeauty = trackedBeauty
     }
 
     public var hasWork: Bool {
         !grade.isIdentity || shapeMask != nil || crop != nil || keying != nil
             || beauty != nil || denoise != nil || canvas != nil
+            || !(localColourWindows?.isEmpty ?? true) || trackedBeauty != nil
     }
 }
 
