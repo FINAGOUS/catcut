@@ -258,8 +258,18 @@ public final class CacheManager {
     }
 
     private func category(for fileURL: URL) -> CacheCategory {
-        let relative = fileURL.path.replacingOccurrences(of: cacheDirectory.path + "/", with: "")
-        let first = relative.split(separator: "/", maxSplits: 1).first.map(String.init) ?? ""
+        // Compare path components after resolving symlinks on both sides.
+        // `temporaryDirectory` (and any cache dir under it) sits under
+        // /var, which is a symlink to /private/var: a plain string-prefix
+        // strip of `cacheDirectory.path` never matches the enumerator's
+        // resolved paths, so every file was misclassified as `.other`
+        // (quota clean-up then deleted nothing, and the usage report
+        // collapsed to a single segment).
+        let base = cacheDirectory.resolvingSymlinksInPath().pathComponents
+        let components = fileURL.resolvingSymlinksInPath().pathComponents
+        guard components.count > base.count,
+              Array(components.prefix(base.count)) == base else { return .other }
+        let first = components[base.count]
         for category in CacheCategory.allCases where category.isManaged {
             if category.directoryName == first { return category }
         }
