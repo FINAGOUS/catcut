@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 import CatCutKit
 
-/// CatCut macOS — S2 timeline entry point.
+/// CatCut macOS — S3 color & picture entry point.
 /// `--smoke-test` prints a line and exits 0 (used by CI, no windows opened).
 /// `--version` prints the version and exits 0.
 @main
@@ -17,7 +17,7 @@ struct CatCutMain: App {
             exit(0)
         }
         if args.contains("--version") {
-            print("CatCut macOS 0.3.0 (S2 timeline)")
+            print("CatCut macOS 0.4.0 (S3 color & picture)")
             exit(0)
         }
     }
