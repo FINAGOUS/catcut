@@ -42,13 +42,17 @@ public struct ShortcutKey: Codable, Equatable, Hashable {
     public var modifiers: Set<ShortcutModifier>
 
     public init(key: String, modifiers: Set<ShortcutModifier> = []) {
-        self.key = key.lowercased()
+        // Single-character keys are case-insensitive ("B" == "b");
+        // named keys keep their camelCase form ("leftArrow") so the
+        // display switch and the key-code table agree on the spelling.
+        self.key = key.count == 1 ? key.lowercased() : key
         self.modifiers = modifiers
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        key = c.decodeOrDefault(String.self, forKey: .key, default: "")
+        let rawKey = c.decodeOrDefault(String.self, forKey: .key, default: "")
+        key = rawKey.count == 1 ? rawKey.lowercased() : rawKey
         modifiers = c.decodeOrDefault(Set<ShortcutModifier>.self, forKey: .modifiers, default: [])
     }
 
@@ -272,14 +276,15 @@ public final class ShortcutManager {
     /// `force: true` to steal the key (the other action becomes unbound).
     @discardableResult
     public func rebind(_ action: ShortcutAction, to key: ShortcutKey, force: Bool = false) -> ShortcutConflict? {
+        var stolen: ShortcutConflict?
         if let other = bindings.first(where: { $0.key != action && $0.value == key })?.key {
-            let conflict = ShortcutConflict(action: action, conflictingAction: other, key: key)
-            guard force else { return conflict }
+            stolen = ShortcutConflict(action: action, conflictingAction: other, key: key)
+            guard force else { return stolen }
             bindings.removeValue(forKey: other)
         }
         bindings[action] = key
         save()
-        return nil
+        return stolen
     }
 
     /// Removes the binding for `action` (the action becomes unbound).
