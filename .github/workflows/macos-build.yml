@@ -1,0 +1,123 @@
+# CatCut macOS native — S0 scaffold build (manual trigger only).
+# Builds the Swift Package, runs XCTest, assembles the .app bundle
+# (ad-hoc signed), smoke-tests it, builds a .dmg with hdiutil, mounts the
+# DMG and launches the app from it, then uploads the DMG as a private
+# workflow artifact. No Release is created. No GPL encoder is involved.
+# Pattern reused from v2-build.yml (pinned checkout SHA, artifact uploads).
+
+name: Build CatCut macOS (S0)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-macos:
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5940a326750d058438a47c6d3d386a5af676262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode.app || sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort | tail -1)"
+          xcodebuild -version
+          swift --version
+
+      - name: Build (release)
+        run: swift build -c release --package-path macos
+
+      - name: Test
+        run: swift test --package-path macos 2>&1 | tee macos-test.log
+
+      - name: Assemble .app bundle
+        run: |
+          set -euo pipefail
+          APP="CatCut.app"
+          rm -rf "$APP"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp macos/.build/release/CatCut "$APP/Contents/MacOS/CatCut"
+          cat > "$APP/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleExecutable</key><string>CatCut</string>
+            <key>CFBundleIdentifier</key><string>com.catcut.macos</string>
+            <key>CFBundleName</key><string>CatCut</string>
+            <key>CFBundleDisplayName</key><string>CatCut</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleVersion</key><string>0.1.0</string>
+            <key>CFBundleShortVersionString</key><string>0.1.0</string>
+            <key>LSMinimumSystemVersion</key><string>14.0</string>
+            <key>NSPrincipalClass</key><string>NSApplication</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>CFBundleDocumentTypes</key>
+            <array>
+              <dict>
+                <key>CFBundleTypeExtensions</key><array><string>catcut</string></array>
+                <key>CFBundleTypeName</key><string>CatCut Project</string>
+                <key>CFBundleTypeRole</key><string>Editor</string>
+                <key>LSHandlerRank</key><string>Owner</string>
+              </dict>
+            </array>
+          </dict>
+          </plist>
+          PLIST
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --verbose "$APP"
+          ls -lh "$APP/Contents/MacOS/CatCut"
+
+      - name: Smoke test (built app)
+        run: |
+          set -euo pipefail
+          ./CatCut.app/Contents/MacOS/CatCut --version
+          OUT=$(./CatCut.app/Contents/MacOS/CatCut --smoke-test)
+          echo "$OUT"
+          echo "$OUT" | grep -q "CatCut macOS smoke OK"
+
+      - name: Build DMG
+        run: |
+          set -euo pipefail
+          rm -f CatCut-0.1.0-macos-arm64.dmg
+          hdiutil create -volname CatCut -srcfolder CatCut.app -ov -format UDZO CatCut-0.1.0-macos-arm64.dmg
+          shasum -a 256 CatCut-0.1.0-macos-arm64.dmg | tee dmg-sha256.txt
+          ls -lh CatCut-0.1.0-macos-arm64.dmg
+
+      - name: Verify DMG mounts and app launches from it
+        run: |
+          set -euo pipefail
+          MOUNT=/tmp/catcut-dmg-mount
+          rm -rf "$MOUNT"
+          mkdir -p "$MOUNT"
+          hdiutil attach CatCut-0.1.0-macos-arm64.dmg -mountpoint "$MOUNT" -readonly -noautoopen -nobrowse
+          ls -la "$MOUNT/CatCut.app/Contents/MacOS/"
+          OUT=$("$MOUNT/CatCut.app/Contents/MacOS/CatCut" --smoke-test)
+          echo "$OUT"
+          echo "$OUT" | grep -q "CatCut macOS smoke OK"
+          hdiutil detach "$MOUNT" || hdiutil detach "$MOUNT" -force
+          echo "DMG mount + launch from DMG: OK"
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: catcut-macos-s0-dmg
+          path: CatCut-0.1.0-macos-arm64.dmg
+          retention-days: 7
+
+      - name: Upload test log
+        uses: actions/upload-artifact@v4
+        with:
+          name: catcut-macos-s0-testlog
+          path: |
+            macos-test.log
+            dmg-sha256.txt
+          retention-days: 7
