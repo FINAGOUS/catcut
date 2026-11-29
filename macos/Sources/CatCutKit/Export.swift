@@ -1168,6 +1168,37 @@ public enum Exporter {
         }
     }
 
+    /// Stage diagnostics to stderr (unbuffered). XCTest stdout is
+    /// block-buffered through `tee`, so a hung export leaves no trace in
+    /// the job log — stderr lines survive a step-timeout kill.
+    private static func log(_ message: String) {
+        if let data = "[Export] \(message)\n".data(using: .utf8) {
+            FileHandle.standardError.write(data)
+        }
+    }
+
+    /// Waits for a writer input to accept data, with a hard deadline.
+    /// The old code spun `while !isReadyForMoreMediaData` forever: on the
+    /// virtualised runner an input that never becomes ready (encoder
+    /// unavailable for the requested settings) hung the whole suite for
+    /// the full step timeout with zero output (run 46236007900, S4d).
+    /// The deadline is longer for 4K/8K, where software-encoder
+    /// backpressure legitimately lasts longer.
+    private static func waitUntilReady(_ input: AVAssetWriterInput, writer: AVAssetWriter, timeoutSeconds: Double, what: String) async throws {
+        let deadline = Date().addingTimeInterval(timeoutSeconds)
+        while !input.isReadyForMoreMediaData {
+            if writer.status == .failed {
+                log("\(what) input failed while waiting: \(writer.error?.localizedDescription ?? "unknown")")
+                throw ExportError.exportFailed("\(what) input failed while waiting: \(writer.error?.localizedDescription ?? "unknown")")
+            }
+            if Date() > deadline {
+                log("\(what) input never became ready within \(Int(timeoutSeconds))s (writer status: \(writer.status.rawValue), error: \(writer.error?.localizedDescription ?? "none"))")
+                throw ExportError.exportFailed("\(what) input never became ready within \(Int(timeoutSeconds))s (writer status: \(writer.status.rawValue), error: \(writer.error?.localizedDescription ?? "none"))")
+            }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+    }
+
     public static func export(
         context: Context,
         settings: ExportSettings,
@@ -1262,7 +1293,9 @@ public enum Exporter {
         var appliedGain: Double? = nil
         if settings.mode != .videoOnly {
             let layout: ChannelLayout = .stereo
+            log("mixTimelineAudio start")
             let (mix, _, loudBefore, loudAfter, gain) = try await mixTimelineAudio(context: context, layout: layout, settings: settings)
+            log("mixTimelineAudio done")
             mixedAudio = mix
             loudnessBefore = loudBefore
             loudnessAfter = loudAfter
@@ -1288,6 +1321,8 @@ public enum Exporter {
             throw ExportError.exportFailed("writer would not start: \(writer.error?.localizedDescription ?? "unknown")")
         }
         writer.startSession(atSourceTime: .zero)
+        log("writer started (\(preset.width)x\(preset.height) \(effectiveCodec.displayName))")
+        let readyTimeout: Double = preset.width * preset.height > 8_000_000 ? 120 : 20
         let totalFrames = max(1, Int((duration * fps).rounded()))
         let ciContext = CIContext(options: nil)
         do {
@@ -1295,9 +1330,7 @@ public enum Exporter {
                 for frameIndex in 0..<totalFrames {
                     try Task.checkCancellation()
                     let time = Double(frameIndex) / fps
-                    while !videoInput.isReadyForMoreMediaData {
-                        try await Task.sleep(nanoseconds: 5_000_000)
-                    }
+                    try await waitUntilReady(videoInput, writer: writer, timeoutSeconds: readyTimeout, what: "video")
                     let rendered = await TimelineRenderer.export(
                         document: document, at: time,
                         canvasSize: CGSize(width: preset.width, height: preset.height),
@@ -1325,9 +1358,12 @@ public enum Exporter {
                     progress(0.8 * Double(frameIndex + 1) / Double(totalFrames))
                 }
                 videoInput.markAsFinished()
+                log("video frames done (\(totalFrames))")
             }
             if let audioInput, let mixedAudio {
-                try await writeAudio(mixedAudio, to: audioInput, progress: { p in progress(0.8 + 0.2 * p) })
+                log("writeAudio start")
+                try await writeAudio(mixedAudio, to: audioInput, writer: writer, readyTimeout: readyTimeout, progress: { p in progress(0.8 + 0.2 * p) })
+                log("writeAudio done")
                 audioInput.markAsFinished()
             } else if let audioInput {
                 audioInput.markAsFinished()
@@ -1341,9 +1377,26 @@ public enum Exporter {
             try? FileManager.default.removeItem(at: settings.outputURL)
             throw error
         }
-        let ok = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
-            writer.finishWriting { cont.resume(returning: writer.status == .completed) }
+        log("finishWriting start")
+        let ok = try await withThrowingTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+                    writer.finishWriting { cont.resume(returning: writer.status == .completed) }
+                }
+            }
+            group.addTask {
+                try await Task.sleep(nanoseconds: 60_000_000_000)
+                // cancelWriting forces the pending finishWriting
+                // completion handler to fire, so the group can exit.
+                writer.cancelWriting()
+                log("finishWriting timed out after 60s")
+                throw ExportError.exportFailed("finishWriting timed out after 60s")
+            }
+            let result = try await group.next()!
+            group.cancelAll()
+            return result
         }
+        log("finishWriting done ok=\(ok)")
         guard ok else {
             try? FileManager.default.removeItem(at: settings.outputURL)
             throw ExportError.exportFailed(writer.error?.localizedDescription ?? "writer failed for unknown reasons")
@@ -1513,7 +1566,7 @@ public enum Exporter {
 
     // MARK: Audio writing
 
-    private static func writeAudio(_ buffer: PCMBuffer, to input: AVAssetWriterInput, progress: (Double) -> Void) async throws {
+    private static func writeAudio(_ buffer: PCMBuffer, to input: AVAssetWriterInput, writer: AVAssetWriter, readyTimeout: Double, progress: (Double) -> Void) async throws {
         guard buffer.channelCount >= 2 else { return }
         let sampleRate = buffer.sampleRate
         let left = buffer.channel(0)
@@ -1523,9 +1576,7 @@ public enum Exporter {
         let chunk = 4096
         while written < total {
             try Task.checkCancellation()
-            while !input.isReadyForMoreMediaData {
-                try await Task.sleep(nanoseconds: 5_000_000)
-            }
+            try await waitUntilReady(input, writer: writer, timeoutSeconds: readyTimeout, what: "audio")
             let end = min(total, written + chunk)
             var asbd = AudioStreamBasicDescription(
                 mSampleRate: sampleRate,
