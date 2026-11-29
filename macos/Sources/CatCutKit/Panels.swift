@@ -91,7 +91,7 @@ private struct MediaLibraryContentView: View {
                 }
             }
             Spacer()
-            Text("Bins · keywords · ratings · smart selects — S1 scope is import/probe/proxy; bins arrive later")
+            Text("Bins · keywords · ratings · smart selects — managed by libraryManager; optimized media and cache quota run as background tasks")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }
@@ -379,6 +379,20 @@ public struct TimelinePanelView: View {
                     .disabled(timeline.selectedClipID == nil)
                 Button("Marker") { timeline.addMarkerAtPlayhead() }
                     .buttonStyle(.bordered).controlSize(.small)
+                Button("Subtitle Zoom") { _ = timeline.generateSubtitleZoomForSelectedClip() }
+                    .buttonStyle(.bordered).controlSize(.small)
+                    .disabled(timeline.selectedClipID == nil)
+                    .help("Generate scale keyframes on the selected clip from the subtitle cues (emphasis zooms in, pauses ease back to 1.0)")
+                    .buttonStyle(.bordered).controlSize(.small)
+                Button("Render") { startBackgroundRender() }
+                    .buttonStyle(.bordered).controlSize(.small)
+                    .disabled(timeline.document.durationSeconds <= 0)
+                    .help("Render the whole timeline in the background. Background render is off by default; this button is the explicit trigger.")
+                Toggle("Auto-render", isOn: Binding(
+                    get: { timeline.autoRenderLoop.isEnabled },
+                    set: { timeline.setAutoRenderEnabled($0, renderer: self.timelineRenderer()) }))
+                    .toggleStyle(.checkbox).controlSize(.small)
+                    .help("When on, idle passes render unrendered timeline ranges in the background. Off by default; a never-rendered timeline stays yellow.")
                 Toggle("Keyframes", isOn: $timeline.showKeyframeLane)
                     .toggleStyle(.checkbox).controlSize(.small)
                 Spacer()
@@ -391,6 +405,7 @@ public struct TimelinePanelView: View {
                     .help("Timeline zoom (pixels per second)")
             }
             BackgroundExportStatusView(manager: docking.backgroundExports)
+            BackgroundRenderStatusView(manager: timeline.backgroundRender)
             if let error = timeline.lastError {
                 Text(error).font(.caption).foregroundStyle(.red).lineLimit(1)
             }
@@ -410,11 +425,34 @@ public struct TimelinePanelView: View {
             Spacer()
         }
         .padding(12)
-        .onAppear { timeline.startAltKeyMonitor() }
+        .onAppear { timeline.startAltKeyMonitor(); timeline.startShortcutMonitor() }
+    }
+
+    // MARK: S8 background render trigger (explicit user action)
+
+    /// Builds the shared-path renderer for this timeline from the
+    /// media library, or nil when the library is not loaded.
+    private func timelineRenderer() -> RenderRangeRenderer? {
+        guard let library = docking.mediaLibrary else { return nil }
+        let mediaItems = Dictionary(uniqueKeysWithValues: library.items.map { ($0.id, $0) })
+        return BackgroundRenderManager.timelineRenderer(
+            document: timeline.document, mediaItems: mediaItems,
+            proxyManager: library.proxyManager, cacheDir: library.cacheDirectory,
+            canvasSize: CGSize(width: timeline.document.canvasWidth, height: timeline.document.canvasHeight))
+    }
+
+    /// The Render button: explicit trigger for a background render of
+    /// the whole timeline (off by default until this is tapped).
+    private func startBackgroundRender() {
+        guard let renderer = timelineRenderer() else {
+            timeline.lastError = "Render needs the media library loaded."
+            return
+        }
+        _ = timeline.startBackgroundRender(
+            range: 0...timeline.document.durationSeconds, renderer: renderer)
     }
 
     // MARK: Render state strip (S7, plan §1.2: yellow→blue line)
-
     /// A 4 pt strip under the ruler: yellow = not yet rendered, blue =
     /// rendered. Ranges turn blue when exported or evaluated.
     private var renderStateStrip: some View {
@@ -622,6 +660,42 @@ public struct TimelinePanelView: View {
                     }
                 }
                 .frame(height: 24)
+            }
+        }
+    }
+}
+
+// MARK: - Background render status (S8)
+
+/// Running/completed background render jobs, shown in the timeline
+/// header next to the export status. Cancel stops the job.
+private struct BackgroundRenderStatusView: View {
+    @ObservedObject var manager: BackgroundRenderManager
+
+    var body: some View {
+        let active = manager.jobs.filter { $0.isActive }
+        if !active.isEmpty {
+            ForEach(active) { job in
+                HStack(spacing: 6) {
+                    Text("Rendering \(String(format: "%.1f", job.range.lowerBound))–\(String(format: "%.1f", job.range.upperBound))s… \(Int(job.progress * 100))%")
+                        .font(.caption).foregroundStyle(.secondary)
+                    ProgressView(value: job.progress)
+                        .frame(width: 120)
+                    Button("Cancel") { manager.cancel(id: job.id) }
+                        .buttonStyle(.borderless).controlSize(.small)
+                }
+            }
+        } else if let last = manager.jobs.last {
+            switch last.state {
+            case .done(let range):
+                Text("Render done: \(String(format: "%.1f", range.lowerBound))–\(String(format: "%.1f", range.upperBound))s")
+                    .font(.caption).foregroundStyle(.secondary)
+            case .failed(let message):
+                Text("Render failed: \(message)").font(.caption).foregroundStyle(.red)
+            case .cancelled:
+                Text("Render cancelled.").font(.caption).foregroundStyle(.secondary)
+            case .pending, .running:
+                EmptyView()
             }
         }
     }
