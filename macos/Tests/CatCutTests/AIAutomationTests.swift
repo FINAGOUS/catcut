@@ -546,8 +546,11 @@ final class AIAutomationTests: XCTestCase {
         XCTAssertEqual(result.document.mainStoryline.count, 2, "the silence span is cut out, leaving two pieces")
         XCTAssertEqual(result.document.durationSeconds, 4.0, accuracy: 1e-9)
         XCTAssertEqual(result.document.markers[0].timeSeconds, 3.0, accuracy: 1e-9, "marker at 5.0 shifts to 3.0")
-        XCTAssertEqual(result.document.subtitles?.cues[0].startSeconds, 2.5, accuracy: 1e-9, "cue at 4.5 shifts to 2.5")
-        XCTAssertEqual(result.document.subtitles?.cues[0].endSeconds, 3.5, accuracy: 1e-9)
+        guard let cue = result.document.subtitles?.cues.first else {
+            XCTFail("subtitle cue must survive the edit"); return
+        }
+        XCTAssertEqual(cue.startSeconds, 2.5, accuracy: 1e-9, "cue at 4.5 shifts to 2.5")
+        XCTAssertEqual(cue.endSeconds, 3.5, accuracy: 1e-9)
         XCTAssertTrue(result.beatWarning.contains("Re-detect beats"))
     }
 
