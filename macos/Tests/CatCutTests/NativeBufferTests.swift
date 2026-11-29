@@ -1,8 +1,10 @@
 import XCTest
 @testable import CatCutKit
 
-/// A struct with padding: size 9, stride 16. A hand-written stride of 9
-/// would be exactly the class of bug `NativeBuffer` exists to prevent.
+/// A struct with padding: its fields total 9 bytes, but Swift rounds its
+/// size up to its alignment (8), so size == stride == 16. A hand-written
+/// stride of 9 would be exactly the class of bug `NativeBuffer` exists to
+/// prevent — the stride must come from `MemoryLayout`, never from arithmetic.
 private struct Padded {
     var a: UInt8 = 0
     var b: UInt64 = 0
@@ -17,7 +19,7 @@ private struct Vertex {
 
 final class NativeBufferTests: XCTestCase {
     func testByteCountUsesStrideNotSize() {
-        XCTAssertEqual(MemoryLayout<Padded>.size, 9)
+        XCTAssertEqual(MemoryLayout<Padded>.size, 16)
         XCTAssertEqual(MemoryLayout<Padded>.stride, 16)
         let buffer = NativeBuffer<Padded>(count: 3)
         XCTAssertEqual(buffer.byteCount, 3 * MemoryLayout<Padded>.stride)
