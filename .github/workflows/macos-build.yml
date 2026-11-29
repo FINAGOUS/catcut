@@ -1,11 +1,11 @@
-# CatCut macOS native — S0 scaffold build (manual trigger only).
+# CatCut macOS native — S1 media pipeline build (manual trigger only).
 # Builds the Swift Package, runs XCTest, assembles the .app bundle
 # (ad-hoc signed), smoke-tests it, builds a .dmg with hdiutil, mounts the
 # DMG and launches the app from it, then uploads the DMG as a private
 # workflow artifact. No Release is created. No GPL encoder is involved.
 # Pattern reused from v2-build.yml (pinned checkout SHA, artifact uploads).
 
-name: Build CatCut macOS (S0)
+name: Build CatCut macOS (S1)
 
 on:
   workflow_dispatch:
@@ -55,8 +55,8 @@ jobs:
             <key>CFBundleName</key><string>CatCut</string>
             <key>CFBundleDisplayName</key><string>CatCut</string>
             <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleVersion</key><string>0.1.0</string>
-            <key>CFBundleShortVersionString</key><string>0.1.0</string>
+            <key>CFBundleVersion</key><string>0.2.0</string>
+            <key>CFBundleShortVersionString</key><string>0.2.0</string>
             <key>LSMinimumSystemVersion</key><string>14.0</string>
             <key>NSPrincipalClass</key><string>NSApplication</string>
             <key>NSHighResolutionCapable</key><true/>
@@ -87,10 +87,10 @@ jobs:
       - name: Build DMG
         run: |
           set -euo pipefail
-          rm -f CatCut-0.1.0-macos-arm64.dmg
-          hdiutil create -volname CatCut -srcfolder CatCut.app -ov -format UDZO CatCut-0.1.0-macos-arm64.dmg
-          shasum -a 256 CatCut-0.1.0-macos-arm64.dmg | tee dmg-sha256.txt
-          ls -lh CatCut-0.1.0-macos-arm64.dmg
+          rm -f CatCut-0.2.0-macos-arm64.dmg
+          hdiutil create -volname CatCut -srcfolder CatCut.app -ov -format UDZO CatCut-0.2.0-macos-arm64.dmg
+          shasum -a 256 CatCut-0.2.0-macos-arm64.dmg | tee dmg-sha256.txt
+          ls -lh CatCut-0.2.0-macos-arm64.dmg
 
       - name: Verify DMG mounts and app launches from it
         run: |
@@ -98,7 +98,7 @@ jobs:
           MOUNT=/tmp/catcut-dmg-mount
           rm -rf "$MOUNT"
           mkdir -p "$MOUNT"
-          hdiutil attach CatCut-0.1.0-macos-arm64.dmg -mountpoint "$MOUNT" -readonly -noautoopen -nobrowse
+          hdiutil attach CatCut-0.2.0-macos-arm64.dmg -mountpoint "$MOUNT" -readonly -noautoopen -nobrowse
           ls -la "$MOUNT/CatCut.app/Contents/MacOS/"
           OUT=$("$MOUNT/CatCut.app/Contents/MacOS/CatCut" --smoke-test)
           echo "$OUT"
@@ -109,14 +109,14 @@ jobs:
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v4
         with:
-          name: catcut-macos-s0-dmg
-          path: CatCut-0.1.0-macos-arm64.dmg
+          name: catcut-macos-s1-dmg
+          path: CatCut-0.2.0-macos-arm64.dmg
           retention-days: 7
 
       - name: Upload test log
         uses: actions/upload-artifact@v4
         with:
-          name: catcut-macos-s0-testlog
+          name: catcut-macos-s1-testlog
           path: |
             macos-test.log
             dmg-sha256.txt
