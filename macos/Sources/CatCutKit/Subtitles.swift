@@ -25,34 +25,9 @@ public enum SubtitleError: Error, LocalizedError, Equatable {
     }
 }
 
-/// One subtitle cue. `secondary` is the second-language line for dual
-/// subtitles; nil means single-language.
-public struct SubtitleCue: Codable, Equatable {
-    public var id: UUID = UUID()
-    public var startSeconds: Double
-    public var endSeconds: Double
-    public var primary: String
-    public var secondary: String?
-
-    public init(startSeconds: Double, endSeconds: Double, primary: String, secondary: String? = nil) {
-        self.startSeconds = startSeconds
-        self.endSeconds = endSeconds
-        self.primary = primary
-        self.secondary = secondary
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = c.decodeOrDefault(UUID.self, forKey: .id, default: UUID())
-        startSeconds = c.decodeOrDefault(Double.self, forKey: .startSeconds, default: 0)
-        endSeconds = c.decodeOrDefault(Double.self, forKey: .endSeconds, default: 0)
-        primary = c.decodeOrDefault(String.self, forKey: .primary, default: "")
-        secondary = try c.decodeIfPresent(String.self, forKey: .secondary)
-    }
-
-    public var durationSeconds: Double { max(0, endSeconds - startSeconds) }
-    public func contains(_ time: Double) -> Bool { time >= startSeconds && time < endSeconds }
-}
+// NOTE: the canonical `SubtitleCue` lives in ProjectModel.swift (S3's
+// `text`/`style` cue, extended in S4 with `secondary` + the `primary`
+// alias and the dual-subtitle convenience init). Do NOT redeclare it here.
 
 public enum SidecarFormat: String, Codable, CaseIterable {
     case srt, vtt, ass
@@ -99,7 +74,7 @@ public enum SubtitleTimecode {
         let s = (totalMs / 1000) % 60
         let m = (totalMs / 60000) % 60
         let h = totalMs / 3600000
-        return String(format: "%02d:%02d:%02d%c%03d", h, m, s, separator, ms)
+        return String(format: "%02d:%02d:%02d%@%03d", h, m, s, String(separator), ms)
     }
 
     /// ASS: H:MM:SS.cc (centiseconds).
