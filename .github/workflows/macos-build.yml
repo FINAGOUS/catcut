@@ -1,11 +1,11 @@
-# CatCut macOS native — S6 AI automation build (manual trigger only).
+# CatCut macOS native — S7 final verification + gap closure build (manual trigger only).
 # Builds the Swift Package, runs XCTest, assembles the .app bundle
 # (ad-hoc signed), smoke-tests it, builds a .dmg with hdiutil, mounts the
 # DMG and launches the app from it, then uploads the DMG as a private
 # workflow artifact. No Release is created. No GPL encoder is involved.
 # Pattern reused from v2-build.yml (pinned checkout SHA, artifact uploads).
 
-name: Build CatCut macOS (S6)
+name: Build CatCut macOS (S7)
 
 on:
   workflow_dispatch:
@@ -149,6 +149,14 @@ jobs:
         timeout-minutes: 10
         run: swift test --package-path macos --filter 'AIAutomationTests' 2>&1 | tee -a macos-test.log
 
+      # S7 gap closure: AI effects in the shared render path (reframe
+      # crop / sticker follow / clone composite / Morph Cut), render
+      # state, Alt-key link break, non-modal background export — pure
+      # model/render code on synthetic frames, no encoder sessions.
+      - name: Test S7 gap closure
+        timeout-minutes: 10
+        run: swift test --package-path macos --filter 'S7Tests' 2>&1 | tee -a macos-test.log
+
       - name: Assemble .app bundle
         run: |
           set -euo pipefail
@@ -166,8 +174,8 @@ jobs:
             <key>CFBundleName</key><string>CatCut</string>
             <key>CFBundleDisplayName</key><string>CatCut</string>
             <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleVersion</key><string>0.7.0</string>
-            <key>CFBundleShortVersionString</key><string>0.7.0</string>
+            <key>CFBundleVersion</key><string>0.8.0</string>
+            <key>CFBundleShortVersionString</key><string>0.8.0</string>
             <key>LSMinimumSystemVersion</key><string>14.0</string>
             <key>NSPrincipalClass</key><string>NSApplication</string>
             <key>NSHighResolutionCapable</key><true/>
@@ -198,10 +206,10 @@ jobs:
       - name: Build DMG
         run: |
           set -euo pipefail
-          rm -f CatCut-0.7.0-macos-arm64.dmg
-          hdiutil create -volname CatCut -srcfolder CatCut.app -ov -format UDZO CatCut-0.7.0-macos-arm64.dmg
-          shasum -a 256 CatCut-0.7.0-macos-arm64.dmg | tee dmg-sha256.txt
-          ls -lh CatCut-0.7.0-macos-arm64.dmg
+          rm -f CatCut-0.8.0-macos-arm64.dmg
+          hdiutil create -volname CatCut -srcfolder CatCut.app -ov -format UDZO CatCut-0.8.0-macos-arm64.dmg
+          shasum -a 256 CatCut-0.8.0-macos-arm64.dmg | tee dmg-sha256.txt
+          ls -lh CatCut-0.8.0-macos-arm64.dmg
 
       - name: Verify DMG mounts and app launches from it
         run: |
@@ -209,7 +217,7 @@ jobs:
           MOUNT=/tmp/catcut-dmg-mount
           rm -rf "$MOUNT"
           mkdir -p "$MOUNT"
-          hdiutil attach CatCut-0.7.0-macos-arm64.dmg -mountpoint "$MOUNT" -readonly -noautoopen -nobrowse
+          hdiutil attach CatCut-0.8.0-macos-arm64.dmg -mountpoint "$MOUNT" -readonly -noautoopen -nobrowse
           ls -la "$MOUNT/CatCut.app/Contents/MacOS/"
           OUT=$("$MOUNT/CatCut.app/Contents/MacOS/CatCut" --smoke-test)
           echo "$OUT"
@@ -217,18 +225,41 @@ jobs:
           hdiutil detach "$MOUNT" || hdiutil detach "$MOUNT" -force
           echo "DMG mount + launch from DMG: OK"
 
+      # S7 install self-test (stronger than mount+launch): install the
+      # app into /Applications exactly as a user would (drag from the
+      # mounted DMG), launch it FROM /Applications, then remove it and
+      # verify the directory is cleaned. Any step that cannot run on
+      # this runner must fail loudly here, not be claimed.
+      - name: DMG install self-test (/Applications)
+        run: |
+          set -euo pipefail
+          MOUNT=/tmp/catcut-dmg-install
+          rm -rf "$MOUNT" /Applications/CatCut.app
+          mkdir -p "$MOUNT"
+          hdiutil attach CatCut-0.8.0-macos-arm64.dmg -mountpoint "$MOUNT" -readonly -noautoopen -nobrowse
+          cp -R "$MOUNT/CatCut.app" /Applications/CatCut.app
+          hdiutil detach "$MOUNT" || hdiutil detach "$MOUNT" -force
+          test -x /Applications/CatCut.app/Contents/MacOS/CatCut
+          OUT=$(/Applications/CatCut.app/Contents/MacOS/CatCut --smoke-test)
+          echo "$OUT"
+          echo "$OUT" | grep -q "CatCut macOS smoke OK"
+          echo "Launched from /Applications: OK"
+          rm -rf /Applications/CatCut.app
+          test ! -e /Applications/CatCut.app
+          echo "INSTALL SELF-TEST: PASS (installed, launched from /Applications, removed, directory cleaned)"
+
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v4
         with:
-          name: catcut-macos-s6-dmg
-          path: CatCut-0.7.0-macos-arm64.dmg
+          name: catcut-macos-s7-dmg
+          path: CatCut-0.8.0-macos-arm64.dmg
           retention-days: 7
 
       - name: Upload test log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: catcut-macos-s6-testlog
+          name: catcut-macos-s7-testlog
           path: |
             macos-test.log
             dmg-sha256.txt
