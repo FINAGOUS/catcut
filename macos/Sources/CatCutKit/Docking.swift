@@ -214,6 +214,10 @@ public final class DockingManager: NSObject, ObservableObject, NSWindowDelegate 
     /// (S5 recording). Set by ContentView on appear; mirrors mediaLibrary.
     public var timeline: TimelineViewModel? = nil
 
+    /// S7: non-modal background exports. Owned here so every panel
+    /// (timeline status, export sheet) sees the same jobs.
+    public var backgroundExports = BackgroundExportManager()
+
     private var floatingWindows: [PanelID: NSWindow] = [:]
     /// Panels being closed programmatically (dock/preset), so `windowWillClose`
     /// does not re-enter and dock them a second time.
