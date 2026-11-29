@@ -99,7 +99,7 @@ final class AudioSubtitleExportTests: XCTestCase {
         let descriptions = try await videoTrack.load(.formatDescriptions)
         var codec = ""
         if let desc = descriptions.first {
-            codec = String(cString: CMFormatDescriptionGetMediaSubType(desc).toFourChar())
+            codec = CMFormatDescriptionGetMediaSubType(desc).toFourChar()
         }
         return (Int(size.width), Int(size.height), duration, !audioTracks.isEmpty, codec)
     }
@@ -729,10 +729,13 @@ final class AudioSubtitleExportTests: XCTestCase {
         XCTAssertEqual(chapters[1].endSeconds, 2.0, accuracy: 0.05)
         // AVFoundation must see the same chapters (the ffprobe-equivalent read-back).
         let asset = AVAsset(url: url)
-        let groups = await asset.chapterMetadataGroups(withTitleLocale: Locale(identifier: "en-US"), containingItemsWithCommonKeys: nil)
+        let groups = try await asset.loadChapterMetadataGroups(withTitleLocale: Locale(identifier: "en-US"), containingItemsWithCommonKeys: nil)
         XCTAssertEqual(groups.count, 2, "AVFoundation must surface both muxed chapters")
-        let titles = groups.compactMap { group in
-            group.items.first { $0.commonKey == AVMetadataKey.commonKeyTitle }?.stringValue
+        var titles: [String] = []
+        for group in groups {
+            for item in group.items where item.commonKey == AVMetadataKey.commonKeyTitle {
+                if let value = try await item.load(.stringValue) { titles.append(value) }
+            }
         }
         XCTAssertEqual(titles, ["Intro", "Main"])
     }
@@ -875,7 +878,7 @@ final class AudioSubtitleExportTests: XCTestCase {
         let chapters = try MP4BoxEditor.readChapters(url: outURL)
         XCTAssertEqual(chapters.map { $0.title }, ["Intro", "Main"])
         let asset = AVAsset(url: outURL)
-        let groups = await asset.chapterMetadataGroups(withTitleLocale: Locale(identifier: "en-US"), containingItemsWithCommonKeys: nil)
+        let groups = try await asset.loadChapterMetadataGroups(withTitleLocale: Locale(identifier: "en-US"), containingItemsWithCommonKeys: nil)
         XCTAssertEqual(groups.count, 2, "exported chapters must be visible to AVFoundation")
     }
 
