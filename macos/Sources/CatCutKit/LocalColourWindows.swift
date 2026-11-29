@@ -219,3 +219,16 @@ public func applyLocalColourWindow(
         }
     }
 }
+
+// MARK: - Placed plans (S9c)
+
+extension LocalColourWindowPlan {
+    /// A plan for a window the author placed by hand: one tracked
+    /// point at `centre` plus that centre as the initial centre, so
+    /// `centre(at:)` / `rect(at:)` return it for every source time
+    /// until a real tracking pass replaces the points.
+    public static func placed(window: LocalColourWindow, centre: CGPoint, frameRate: Double = 30) -> LocalColourWindowPlan {
+        let point = TrackedWindowPoint(x: centre.x, y: centre.y, lost: false)
+        return LocalColourWindowPlan(window: window, frameRate: frameRate, points: [point], initialCentre: centre)
+    }
+}
