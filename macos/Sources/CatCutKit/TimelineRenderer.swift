@@ -49,6 +49,30 @@ public final class SnapshotFrameSource: FrameSourceProvider {
     }
 }
 
+/// S7: time-aware wrapper. The snapshot provider serves one frame per
+/// media id; clone lanes and Morph Cut need *different* frames of the
+/// same media at different source times. Callers that decoded those
+/// frames (TimelineRenderer.render) register them here by exact source
+/// time; anything else falls through to the base provider.
+public final class TimeAwareFrameSource: FrameSourceProvider {
+    private let base: FrameSourceProvider
+    private let overrides: [UUID: [Double: CGImage]]
+
+    public init(base: FrameSourceProvider, overrides: [UUID: [Double: CGImage]]) {
+        self.base = base
+        self.overrides = overrides
+    }
+
+    public func frameImage(mediaId: UUID, at sourceTime: Double, maxDimension: Int) -> CGImage? {
+        if let byTime = overrides[mediaId] {
+            for (time, image) in byTime where abs(time - sourceTime) < 1e-6 {
+                return image
+            }
+        }
+        return base.frameImage(mediaId: mediaId, at: sourceTime, maxDimension: maxDimension)
+    }
+}
+
 public enum SharedRenderPath {
 
     /// Renders one evaluated scene. Tries Metal, falls back to software.
@@ -65,29 +89,148 @@ public enum SharedRenderPath {
         cursor: CursorOverlay? = nil
     ) -> RenderedFrame {
         var errors: [String] = []
+        // S7: clone — compose each clone layer's lanes (same media at
+        // different source times) once, then serve the composite to
+        // whichever compositor runs.
+        var effectiveSource: FrameSourceProvider = frameSource
+        var composites: [UUID: CGImage] = [:]
+        for layer in scene.layers where layer.clone != nil {
+            guard let mediaId = layer.mediaId, let clone = layer.clone,
+                  composites[mediaId] == nil else { continue }
+            do {
+                var lanes: [[UInt8]] = []
+                var laneWidth = 0
+                var laneHeight = 0
+                for offset in clone.offsets {
+                    guard let laneImage = frameSource.frameImage(
+                        mediaId: mediaId, at: clone.baseSourceTime + offset,
+                        maxDimension: Int(max(canvasSize.width, canvasSize.height))),
+                          let rgba = ColorRender.rgbaBytes(of: laneImage) else {
+                        throw AIAutomationError.invalidCloneOffsets(
+                            "clone lane frame unavailable at source time \(clone.baseSourceTime + offset)s")
+                    }
+                    lanes.append(rgba.bytes)
+                    laneWidth = rgba.width
+                    laneHeight = rgba.height
+                }
+                let composed = try CloneEffect.compose(lanes: lanes, width: laneWidth, height: laneHeight)
+                guard let cg = ColorRender.cgImage(fromRGBA: composed, width: laneWidth, height: laneHeight) else {
+                    throw AIAutomationError.invalidCloneOffsets("clone composite could not be encoded")
+                }
+                composites[mediaId] = cg
+            } catch {
+                errors.append("Clone composite failed (\(error.localizedDescription)); showing the un-composited frame.")
+            }
+        }
+        if !composites.isEmpty {
+            effectiveSource = CloneCompositingFrameSource(base: frameSource, composites: composites)
+        }
         var image: CGImage?
         var path: RenderPath
         if preferMetal, let metal = MetalTimelineRenderer() {
             do {
-                image = try metal.render(scene: scene, canvasSize: canvasSize, frameSource: frameSource)
+                image = try metal.render(scene: scene, canvasSize: canvasSize, frameSource: effectiveSource)
                 path = .metal
             } catch {
                 errors.append("Metal render failed (\(error.localizedDescription)); fell back to software compositing.")
-                image = SoftwareTimelineRenderer.render(scene: scene, canvasSize: canvasSize, frameSource: frameSource)
+                image = SoftwareTimelineRenderer.render(scene: scene, canvasSize: canvasSize, frameSource: effectiveSource)
                 path = .softwareCoreGraphics
             }
         } else if preferMetal {
             errors.append("No Metal device available; using software compositing.")
-            image = SoftwareTimelineRenderer.render(scene: scene, canvasSize: canvasSize, frameSource: frameSource)
+            image = SoftwareTimelineRenderer.render(scene: scene, canvasSize: canvasSize, frameSource: effectiveSource)
             path = .softwareCoreGraphics
         } else {
-            image = SoftwareTimelineRenderer.render(scene: scene, canvasSize: canvasSize, frameSource: frameSource)
+            image = SoftwareTimelineRenderer.render(scene: scene, canvasSize: canvasSize, frameSource: effectiveSource)
             path = .softwareCoreGraphics
+        }
+        // S7: Morph Cut — blend the composited frame between the last
+        // frame before the cut and the first frame after the morph
+        // window. Both side frames are fetched through the original
+        // frame source (not the clone wrapper).
+        if let morph = scene.morph, let base = image {
+            if let blended = morphFrame(
+                morph: morph, frameSource: frameSource, canvasSize: canvasSize) {
+                image = blended
+            } else {
+                errors.append("Morph Cut frames unavailable; showing the hard cut.")
+            }
         }
         image = ColorPostProcess.process(
             image: image, adjustments: scene.activeAdjustments,
             cursor: cursor, canvasSize: canvasSize)
         return RenderedFrame(image: image, pathUsed: path, errors: errors)
+    }
+
+    /// Crops a decoded frame to a normalized source rect (top-left
+    /// origin). Shared by both compositors so a reframe crop is
+    /// identical in preview and export.
+    static func croppedImage(_ image: CGImage, to normalized: CGRect) -> CGImage? {
+        let px = CGRect(
+            x: normalized.minX * CGFloat(image.width),
+            y: normalized.minY * CGFloat(image.height),
+            width: normalized.width * CGFloat(image.width),
+            height: normalized.height * CGFloat(image.height))
+        let clamped = px.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard clamped.width >= 1, clamped.height >= 1 else { return nil }
+        return image.cropping(to: clamped)
+    }
+
+    /// Scales an image to the canvas size (no-op when already exact).
+    static func scaledToCanvas(_ image: CGImage, canvasSize: CGSize) -> CGImage? {
+        let width = max(1, Int(canvasSize.width))
+        let height = max(1, Int(canvasSize.height))
+        guard image.width != width || image.height != height else { return image }
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGBitmapInfo(rawValue:
+            CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+        guard let context = CGContext(
+            data: nil, width: width, height: height,
+            bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: colorSpace, bitmapInfo: bitmapInfo.rawValue)
+        else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage()
+    }
+
+    /// Interpolated Morph Cut frame at `morph.alpha` between the
+    /// before/after side frames, at canvas size.
+    private static func morphFrame(
+        morph: MorphTransition,
+        frameSource: FrameSourceProvider, canvasSize: CGSize
+    ) -> CGImage? {
+        let maxDimension = Int(max(canvasSize.width, canvasSize.height))
+        guard let beforeImage = frameSource.frameImage(
+                mediaId: morph.mediaId, at: morph.beforeSourceTime, maxDimension: maxDimension),
+              let afterImage = frameSource.frameImage(
+                mediaId: morph.mediaId, at: morph.afterSourceTime, maxDimension: maxDimension),
+              let before = scaledToCanvas(beforeImage, canvasSize: canvasSize),
+              let after = scaledToCanvas(afterImage, canvasSize: canvasSize),
+              let beforeRGBA = ColorRender.rgbaBytes(of: before),
+              let afterRGBA = ColorRender.rgbaBytes(of: after),
+              beforeRGBA.width == afterRGBA.width, beforeRGBA.height == afterRGBA.height
+        else { return nil }
+        let blended = FrameInterpolator.interpolate(
+            a: beforeRGBA.bytes, b: afterRGBA.bytes,
+            width: beforeRGBA.width, height: beforeRGBA.height, alpha: morph.alpha)
+        return ColorRender.cgImage(fromRGBA: blended, width: beforeRGBA.width, height: beforeRGBA.height)
+    }
+}
+
+/// Serves a pre-composed clone image whenever a clone layer's media is
+/// requested, falling through to the base provider otherwise.
+private final class CloneCompositingFrameSource: FrameSourceProvider {
+    private let base: FrameSourceProvider
+    private let composites: [UUID: CGImage]
+
+    init(base: FrameSourceProvider, composites: [UUID: CGImage]) {
+        self.base = base
+        self.composites = composites
+    }
+
+    func frameImage(mediaId: UUID, at sourceTime: Double, maxDimension: Int) -> CGImage? {
+        if let composite = composites[mediaId] { return composite }
+        return base.frameImage(mediaId: mediaId, at: sourceTime, maxDimension: maxDimension)
     }
 }
 
@@ -154,6 +297,11 @@ public enum SoftwareTimelineRenderer {
         // S3 shared pre-pass (grade/keying/mask/beauty/3D): same pixels
         // the Metal path produces.
         image = S3LayerPrepass.process(image: image, layer: layer, canvasSize: canvasSize)
+        // S7: reframe crop — crop the source frame before drawing, so
+        // both compositors show the same window.
+        if let crop = layer.cropRect, let cropped = SharedRenderPath.croppedImage(image, to: crop) {
+            image = cropped
+        }
 
         let rect = pixelRect(layer.rect, canvasSize: canvasSize)
         if let transition = layer.transition {
@@ -453,6 +601,10 @@ public final class MetalTimelineRenderer {
         // S3 shared pre-pass (grade/keying/mask/beauty/3D): same pixels
         // the software path produces.
         image = S3LayerPrepass.process(image: image, layer: layer, canvasSize: canvasSize)
+        // S7: reframe crop (see the software compositor's twin).
+        if let crop = layer.cropRect, let cropped = SharedRenderPath.croppedImage(image, to: crop) {
+            image = cropped
+        }
         guard let texture = texture(for: image) else { return }
 
         if let transition = layer.transition {
@@ -772,9 +924,64 @@ public enum TimelineRenderer {
                 errors.append("Decode failed for “\(item.name)” at \(sourceTime)s: \(error.localizedDescription)")
             }
         }
+        // S7: time-specific frames the snapshot provider cannot serve:
+        // clone lanes (same media, different source times) and Morph Cut
+        // before/after frames. Decoded here and served through a
+        // time-aware wrapper, so the shared path sees distinct frames
+        // instead of the same base frame for every lane/time.
+        var timeOverrides: [UUID: [Double: CGImage]] = [:]
+        var overrideTimes: [(UUID, Double)] = []
+        var overrideLayers = scene.layers
+        for childScene in scene.compoundScenes.values {
+            overrideLayers.append(contentsOf: childScene.layers)
+        }
+        for layer in overrideLayers {
+            if let mediaId = layer.mediaId, let clone = layer.clone {
+                for offset in clone.offsets where abs(offset) > 1e-9 {
+                    overrideTimes.append((mediaId, clone.baseSourceTime + offset))
+                }
+            }
+        }
+        if let morph = scene.morph {
+            overrideTimes.append((morph.mediaId, morph.beforeSourceTime))
+            overrideTimes.append((morph.mediaId, morph.afterSourceTime))
+        }
+        for (mediaId, sourceTime) in overrideTimes {
+            guard timeOverrides[mediaId]?[sourceTime] == nil else { continue }
+            guard let item = mediaItems[mediaId] else {
+                errors.append("No media item for clone/morph frame \(mediaId)")
+                continue
+            }
+            let url: URL
+            if useProxy {
+                do {
+                    let status = proxyManager.status(for: mediaId)
+                    url = try proxyManager.playbackURL(for: item, proxyStatus: status, preferProxy: true, cacheDir: cacheDir)
+                } catch {
+                    errors.append("Preview proxy unavailable for clone/morph frame of “\(item.name)”: \(error.localizedDescription)")
+                    continue
+                }
+            } else {
+                url = proxyManager.originalURL(for: item)
+            }
+            do {
+                let decoded = try await VideoDecoder(url: url).frame(at: sourceTime)
+                let ciImage = CIImage(cvPixelBuffer: decoded.pixelBuffer)
+                if let cgImage = ciContext.createCGImage(ciImage, from: ciImage.extent) {
+                    timeOverrides[mediaId, default: [:]][sourceTime] = cgImage
+                } else {
+                    errors.append("Could not convert clone/morph frame for “\(item.name)”")
+                }
+            } catch {
+                errors.append("Decode failed for clone/morph frame of “\(item.name)” at \(sourceTime)s: \(error.localizedDescription)")
+            }
+        }
+        let frameSource: FrameSourceProvider = timeOverrides.isEmpty
+            ? SnapshotFrameSource(images: images)
+            : TimeAwareFrameSource(base: SnapshotFrameSource(images: images), overrides: timeOverrides)
         var rendered = SharedRenderPath.render(
             scene: scene, canvasSize: canvasSize,
-            frameSource: SnapshotFrameSource(images: images),
+            frameSource: frameSource,
             preferMetal: preferMetal, cursor: cursorOverlay)
         rendered.errors = errors + rendered.errors
         return rendered
