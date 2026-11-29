@@ -10,6 +10,8 @@ public enum PanelID: String, Codable, CaseIterable, Hashable, Identifiable {
     case color, maskKeying, camera
     /// S4 panels: mixer, audio effects, subtitles. Same tab column.
     case mixer, audioEffects, subtitles
+    /// S5 panel: recording. Same tab column.
+    case recording
 
     public var id: String { rawValue }
 
@@ -25,6 +27,7 @@ public enum PanelID: String, Codable, CaseIterable, Hashable, Identifiable {
         case .mixer: return "Mixer"
         case .audioEffects: return "Audio Effects"
         case .subtitles: return "Subtitles"
+        case .recording: return "Recording"
         }
     }
 }
@@ -95,6 +98,7 @@ public struct WorkspaceState: Codable, Equatable {
                 .mixer: PanelState(docked: true, frame: CodableRect(x: 0, y: 0, width: 320, height: 600)),
                 .audioEffects: PanelState(docked: true, frame: CodableRect(x: 0, y: 0, width: 320, height: 600)),
                 .subtitles: PanelState(docked: true, frame: CodableRect(x: 0, y: 0, width: 320, height: 600)),
+                .recording: PanelState(docked: true, frame: CodableRect(x: 0, y: 0, width: 320, height: 600)),
             ],
             activePreset: "edit",
             mainWindowFrame: nil,
@@ -202,6 +206,10 @@ public final class DockingManager: NSObject, ObservableObject, NSWindowDelegate 
     /// while it is nil.
     public var mediaLibrary: MediaLibraryStore? = nil
 
+    /// The timeline view model, for panels that insert into the timeline
+    /// (S5 recording). Set by ContentView on appear; mirrors mediaLibrary.
+    public var timeline: TimelineViewModel? = nil
+
     private var floatingWindows: [PanelID: NSWindow] = [:]
     /// Panels being closed programmatically (dock/preset), so `windowWillClose`
     /// does not re-enter and dock them a second time.
@@ -306,6 +314,7 @@ public final class DockingManager: NSObject, ObservableObject, NSWindowDelegate 
         case .mixer: return AnyView(MixerPanelView())
         case .audioEffects: return AnyView(AudioEffectsPanelView())
         case .subtitles: return AnyView(SubtitlePanelView())
+        case .recording: return AnyView(RecordingPanelView())
         }
     }
 
