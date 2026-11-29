@@ -36,6 +36,7 @@ jobs:
         run: swift build -c release --package-path macos
 
       - name: Test
+        timeout-minutes: 20
         run: swift test --package-path macos 2>&1 | tee macos-test.log
 
       - name: Assemble .app bundle
