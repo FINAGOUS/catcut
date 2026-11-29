@@ -281,7 +281,7 @@ public struct AudioEffectsPanelView: View {
                 Toggle("Denoise (export chain)", isOn: Binding(
                     get: { model.clipAudio.denoise?.enabled ?? false },
                     set: { v in
-                        var d = model.clipAudio.denoise ?? DenoiseSettings()
+                        var d = model.clipAudio.denoise ?? AudioDenoiseSettings()
                         d.enabled = v
                         model.clipAudio.denoise = d
                     }))
