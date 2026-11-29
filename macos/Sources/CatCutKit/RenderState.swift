@@ -9,13 +9,13 @@ import Foundation
 // no-op and marking adjacent spans joins them.
 //
 // Honest scope: ranges become blue when a frame is really produced —
-// today that is an export finishing (the background export manager
-// marks the whole exported range) or a frame evaluated through
-// `TimelineViewModel.currentScene()`. There is no background
-// auto-render loop yet (the preview has no playback loop to drive
-// one — Play is still disabled), so a timeline that has never been
-// exported stays yellow. That is the truth the strip shows, not a
-// promise of rendering that did not happen.
+// an export finishing (the background export manager marks the whole
+// exported range), a frame evaluated through
+// `TimelineViewModel.currentScene()`, a background render job, or an
+// idle pass of the S8 auto-render loop (`RenderAutoLoop`). The loop
+// is OFF by default and only marks ranges it actually rendered, so a
+// timeline that has never been rendered stays yellow. That is the
+// truth the strip shows, not a promise of rendering that did not happen.
 
 public struct RenderStateStore: Equatable {
     /// Merged, sorted, non-overlapping rendered ranges (seconds).
