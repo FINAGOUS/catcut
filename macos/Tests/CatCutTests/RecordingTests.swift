@@ -312,7 +312,7 @@ final class RecordingTests: XCTestCase {
         // The recording is ordinary media: the S1 pipeline probes it.
         let (item, probe) = try await MediaImporter.importFile(url: result.outputURL)
         XCTAssertTrue(probe.hasVideo, "the recording must probe as video")
-        XCTAssertEqual(probe.codec, "avc1", "recordings are H.264")
+        XCTAssertEqual(probe.videoCodec, "avc1", "recordings are H.264")
         XCTAssertEqual(probe.durationSeconds, diagnostics.durationSeconds, accuracy: 0.35)
         XCTAssertEqual(item.durationSeconds ?? 0, diagnostics.durationSeconds, accuracy: 0.35)
     }
