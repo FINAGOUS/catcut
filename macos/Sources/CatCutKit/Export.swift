@@ -1217,14 +1217,26 @@ public enum Exporter {
         // factory works around the same stall by retrying once. Retry
         // the whole export with a fresh writer session on that transient
         // failure only; every other error fails immediately.
+        // Attempts + a gap between them: the stall is a contiguous
+        // window (run 46237385935: ~40s; run 46238318584: ~90-120s) during
+        // which NO encoder session becomes ready, so three immediate
+        // retries all stall. A 20s gap between attempts lets the window
+        // clear. Fewer attempts for 4K/8K: their per-wait timeout is
+        // already 120s, so 2 attempts still span the window.
+        let maxAttempts = preset.width * preset.height > 8_000_000 ? 2 : 4
         var lastError: Error?
-        for attempt in 1...3 {
+        for attempt in 1...maxAttempts {
             do {
                 return try await exportOnce(context: context, settings: settings, progress: progress)
             } catch ExportError.encoderNotReady(let message) {
                 lastError = ExportError.encoderNotReady(message)
-                log("export attempt \(attempt) hit encoder stall; retrying with a fresh writer session")
                 try? FileManager.default.removeItem(at: settings.outputURL)
+                if attempt < maxAttempts {
+                    log("export attempt \(attempt) hit encoder stall; waiting 20s for the stall window to clear, then retrying")
+                    try await Task.sleep(nanoseconds: 20_000_000_000)
+                } else {
+                    log("export attempt \(attempt) hit encoder stall; no attempts left")
+                }
             }
         }
         throw lastError ?? ExportError.exportFailed("export failed")
