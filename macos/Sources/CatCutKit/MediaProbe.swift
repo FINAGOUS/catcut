@@ -180,8 +180,13 @@ public enum MediaProber {
     /// Bit depth from the codec configuration atoms in the format
     /// description, or from the FourCC for ProRes. Returns nil when the
     /// atoms are absent (caller records a warning).
-    /// - HEVC (hvc1/hev1): HEVCDecoderConfigurationRecord byte 17, low
-    ///   3 bits = bit_depth_luma_minus8.
+    /// - HEVC (hvc1/hev1): general_profile_idc (record byte 1, low 5
+    ///   bits) implies the depth for the Main family — Main=8, Main
+    ///   10=10, Main 12=12, 4:2:2 10=10, 4:2:2 12=12, 4:4:4 10=10,
+    ///   4:4:4 12=12. The bit_depth_luma_minus8 field itself is NOT
+    ///   used: encoders leave it at 0 even for Main 10 (verified on CI:
+    ///   profile 2, fields 0). Only the ambiguous Main 4:4:4 profile
+    ///   falls back to that field, and only when it is nonzero.
     /// - H.264 (avc1): AVCDecoderConfigurationRecord byte 1 = profile;
     ///   110 (High 10) and 122 (High 4:2:2) are 10-bit, 66/77/88/100 are
     ///   8-bit; anything else is ambiguous (depth lives in the SPS).
@@ -203,7 +208,14 @@ public enum MediaProber {
         case "hvc1", "hev1":
             if let hvcC = atoms?["hvcC"] as? Data,
                let bytes = recordBytes(hvcC, fourCC: [0x68, 0x76, 0x63, 0x43]), bytes.count > 17 {
-                return Int(bytes[17] & 0x07) + 8
+                switch Int(bytes[1] & 0x1F) {
+                case 1: return 8
+                case 2, 4, 7: return 10
+                case 3, 5, 8: return 12
+                default:
+                    let lumaMinus8 = Int(bytes[17] & 0x07)
+                    return lumaMinus8 == 0 ? nil : lumaMinus8 + 8
+                }
             }
             return nil
         case "avc1":
