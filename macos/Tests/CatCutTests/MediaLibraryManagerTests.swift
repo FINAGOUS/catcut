@@ -102,7 +102,9 @@ final class MediaLibraryManagerTests: XCTestCase {
         // Deleting the parent unassigns its items too.
         let unassigned2 = try manager.deleteBin(id: parent.id, items: &items)
         XCTAssertEqual(unassigned2.count, 1)
-        XCTAssertTrue(manager.bins.isEmpty)
+        XCTAssertEqual(manager.bins.count, 1,
+                       "the grandchild survives, reparented to top level")
+        XCTAssertNil(manager.bins.first?.parentID)
     }
 
     // MARK: Keywords / ratings / favorites
