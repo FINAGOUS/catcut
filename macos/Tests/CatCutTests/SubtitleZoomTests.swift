@@ -241,7 +241,7 @@ final class SubtitleZoomTests: XCTestCase {
         XCTAssertNotNil(plan)
         XCTAssertEqual(plan?.maxScale, 1.6, accuracy: 1e-9)
         XCTAssertNil(viewModel.lastError)
-        XCTAssertEqual(viewModel.document.mainStoryline[0].keyframeValue(.scale, at: 2.0), 1.6, accuracy: 1e-9)
+        XCTAssertEqual(viewModel.document.mainStoryline[0].keyframeValue(.scale, at: 2.0) ?? -1, 1.6, accuracy: 1e-9)
         // No selection -> nil + readable error, no crash.
         viewModel.selectClip(id: nil)
         XCTAssertNil(viewModel.generateSubtitleZoomForSelectedClip())
