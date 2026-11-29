@@ -313,12 +313,9 @@ final class MediaPipelineTests: XCTestCase {
         XCTAssertEqual(probe.width, 1920)
         XCTAssertEqual(probe.height, 1080)
         XCTAssertTrue(probe.videoCodec?.contains("hvc1") ?? false, "videoCodec was \(probe.videoCodec ?? "nil")")
-        // Bit depth may be unreported by the container; then a warning must exist.
-        if let depth = probe.bitDepth {
-            XCTAssertEqual(depth, 10)
-        } else {
-            XCTAssertFalse(probe.warnings.isEmpty, "bitDepth nil but no warning recorded")
-        }
+        // Bit depth must be really detected (10), not defaulted: the hvcC
+        // atom in the format description carries bit_depth_luma_minus8.
+        XCTAssertEqual(probe.bitDepth, 10)
     }
 
     func testProbeProRes() async throws {
