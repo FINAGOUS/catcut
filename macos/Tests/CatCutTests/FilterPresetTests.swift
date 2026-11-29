@@ -57,7 +57,7 @@ final class FilterPresetTests: XCTestCase {
         XCTAssertEqual(fade.grade.curves.master[0].y, 0.08, accuracy: 1e-9, "fade lifts black")
         let crimson = FilterPresets.preset(id: "crimson-punch")!
         XCTAssertEqual(crimson.grade.hslZones.first?.hue, .red)
-        XCTAssertEqual(crimson.grade.hslZones.first?.saturation, 1.5, accuracy: 1e-9)
+        XCTAssertEqual(crimson.grade.hslZones.first?.saturation ?? -1, 1.5, accuracy: 1e-9)
         let silver = FilterPresets.preset(id: "silver-frost")!
         XCTAssertEqual(silver.grade.saturation, 0.55, accuracy: 1e-9)
         let vivid = FilterPresets.preset(id: "vivid-market")!
