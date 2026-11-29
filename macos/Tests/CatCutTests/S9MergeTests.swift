@@ -49,7 +49,7 @@ final class S9MergeTests: XCTestCase {
 
     func testSetColorUnknownIdReturnsFalseAndChangesNothing() throws {
         var document = TimelineDocument()
-        var clip = S2Clip()
+        let clip = S2Clip()
         try document.appendMain(clip)
         XCTAssertFalse(document.setColor(settings(forPreset: "ember-warm"), forClipId: UUID()))
         XCTAssertNil(document.mainStoryline.first?.color)
@@ -57,7 +57,7 @@ final class S9MergeTests: XCTestCase {
 
     func testSetColorNilClears() throws {
         var document = TimelineDocument()
-        var clip = S2Clip()
+        let clip = S2Clip()
         try document.appendMain(clip)
         XCTAssertTrue(document.setColor(settings(forPreset: "ember-warm"), forClipId: clip.id))
         XCTAssertTrue(document.setColor(nil, forClipId: clip.id))
@@ -72,7 +72,7 @@ final class S9MergeTests: XCTestCase {
         let settings = model.colorLayerSettings()
         XCTAssertEqual(settings.grade, preset.grade)
         var document = TimelineDocument()
-        var clip = S2Clip()
+        let clip = S2Clip()
         try document.appendMain(clip)
         XCTAssertTrue(document.setColor(settings, forClipId: clip.id))
         XCTAssertEqual(document.mainStoryline.first?.color?.grade, preset.grade)
