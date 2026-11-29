@@ -135,6 +135,21 @@ public enum FilterPresets {
         all.first { $0.id == id }
     }
 
+    /// Categories of `all`, in first-appearance order (S9c selector
+    /// grouping — no new preset data, just the existing categories).
+    public static var categories: [String] {
+        var seen: [String] = []
+        for preset in all where !seen.contains(preset.category) {
+            seen.append(preset.category)
+        }
+        return seen
+    }
+
+    /// The presets in one category, in catalogue order.
+    public static func presets(in category: String) -> [FilterPreset] {
+        all.filter { $0.category == category }
+    }
+
     /// Applies a preset to a grade: the preset's parameter set
     /// replaces the grade wholesale (presets are looks, not deltas).
     public static func apply(_ preset: FilterPreset, to grade: AdvancedColor) -> AdvancedColor {
