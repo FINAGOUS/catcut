@@ -1300,7 +1300,13 @@ public enum Exporter {
             if effectiveCodec != .proRes {
                 var props: [String: Any] = [AVVideoAverageBitRateKey: bitrate]
                 if preset.isHDR {
-                    props[AVVideoColorPropertiesKey] = [
+                    // AVVideoColorPropertiesKey is a TOP-LEVEL video-settings
+                    // key, not a compression property: nested inside
+                    // AVVideoCompressionPropertiesKey it throws an
+                    // NSInvalidArgumentException ("not supported for video
+                    // codec type hvc1") at AVAssetWriterInput creation and
+                    // crashes the test process (run 46240800114, S4e).
+                    videoSettings[AVVideoColorPropertiesKey] = [
                         AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_2020,
                         AVVideoTransferFunctionKey: AVVideoTransferFunction_SMPTE_ST_2084_PQ,
                         AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_2020,
