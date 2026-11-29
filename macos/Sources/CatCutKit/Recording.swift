@@ -397,17 +397,31 @@ public enum RecordingSources {
         public var height: Int
     }
 
+    /// Completion-handler API bridged to async: this SDK exposes only
+    /// `getExcludingDesktopWindows(_:onScreenWindowsOnly:completionHandler:)`.
+    static func fetchShareableContent() async throws -> SCShareableContent {
+        try await withCheckedThrowingContinuation { continuation in
+            SCShareableContent.getExcludingDesktopWindows(
+                false, onScreenWindowsOnly: true
+            ) { content, error in
+                if let content {
+                    continuation.resume(returning: content)
+                } else {
+                    continuation.resume(throwing: error ?? RecordingError.noShareableContent)
+                }
+            }
+        }
+    }
+
     public static func displays() async -> [DisplayInfo] {
-        guard let content = try? await SCShareableContent.getExcludingDesktopWindows(
-            false, onScreenWindowsOnly: true) else { return [] }
+        guard let content = try? await fetchShareableContent() else { return [] }
         return content.displays.map {
             DisplayInfo(id: $0.displayID, name: "Display \($0.displayID)", width: $0.width, height: $0.height)
         }
     }
 
     public static func windows() async -> [WindowInfo] {
-        guard let content = try? await SCShareableContent.getExcludingDesktopWindows(
-            false, onScreenWindowsOnly: true) else { return [] }
+        guard let content = try? await fetchShareableContent() else { return [] }
         return content.windows.map {
             WindowInfo(
                 id: $0.windowID,
@@ -453,8 +467,7 @@ public final class ScreenCaptureSource: NSObject, RecordingFrameSource, SCStream
     public func start(with config: RecordingConfig) async throws {
         let content: SCShareableContent
         do {
-            content = try await SCShareableContent.getExcludingDesktopWindows(
-                false, onScreenWindowsOnly: true)
+            content = try await RecordingSources.fetchShareableContent()
         } catch {
             throw RecordingError.captureFailed(
                 "could not list shareable content: \(error.localizedDescription)")
