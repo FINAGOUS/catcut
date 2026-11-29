@@ -153,7 +153,7 @@ final class ScriptToVideoTests: XCTestCase {
         XCTAssertEqual(items.map(\.id), narrations.map(\.mediaId))
         XCTAssertTrue(items.allSatisfy { $0.kind == .audio })
         XCTAssertEqual(items[0].path, narrations[0].audioURL.path)
-        XCTAssertEqual(items[1].durationSeconds, 1.5, accuracy: 1e-9)
+        XCTAssertEqual(items[1].durationSeconds ?? -1, 1.5, accuracy: 1e-9)
         // A narration count that does not match the segments is refused.
         XCTAssertThrowsError(try ScriptToVideoTTS.buildDocument(assembly: assembly, narrations: Array(narrations.prefix(1)))) { error in
             XCTAssertEqual(error as? ScriptToVideoTTSError, .countMismatch(segments: 2, narrations: 1))
