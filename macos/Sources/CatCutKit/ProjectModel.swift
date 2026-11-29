@@ -282,21 +282,38 @@ public struct SubtitleCue: Codable, Equatable {
     public var id: UUID = UUID()
     public var startSeconds: Double = 0
     public var endSeconds: Double = 0
+    /// Primary-language text, stored under the S3 key `text` for backward
+    /// compatibility with existing project JSON.
     public var text: String = ""
     public var style: String?
+    /// Second-language line for dual subtitles; nil means single-language.
+    public var secondary: String? = nil
+
+    /// Dual-subtitle alias for `text`: the primary-language line.
+    public var primary: String {
+        get { text }
+        set { text = newValue }
+    }
 
     public init(
         id: UUID = UUID(),
         startSeconds: Double = 0,
         endSeconds: Double = 0,
         text: String = "",
-        style: String? = nil
+        style: String? = nil,
+        secondary: String? = nil
     ) {
         self.id = id
         self.startSeconds = startSeconds
         self.endSeconds = endSeconds
         self.text = text
         self.style = style
+        self.secondary = secondary
+    }
+
+    /// Dual-subtitle convenience init: `primary` is the primary-language line.
+    public init(startSeconds: Double, endSeconds: Double, primary: String, secondary: String? = nil) {
+        self.init(startSeconds: startSeconds, endSeconds: endSeconds, text: primary, secondary: secondary)
     }
 
     public init(from decoder: Decoder) throws {
@@ -306,7 +323,11 @@ public struct SubtitleCue: Codable, Equatable {
         endSeconds = c.decodeOrDefault(Double.self, forKey: .endSeconds, default: 0)
         text = c.decodeOrDefault(String.self, forKey: .text, default: "")
         style = try c.decodeIfPresent(String.self, forKey: .style)
+        secondary = try c.decodeIfPresent(String.self, forKey: .secondary)
     }
+
+    public var durationSeconds: Double { max(0, endSeconds - startSeconds) }
+    public func contains(_ time: Double) -> Bool { time >= startSeconds && time < endSeconds }
 }
 
 public struct SubtitleSettings: Codable, Equatable {
