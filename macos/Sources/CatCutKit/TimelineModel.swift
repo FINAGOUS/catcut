@@ -554,30 +554,37 @@ public struct TimelineDocument: Codable, Equatable {
 
     /// Magnetic snap: returns the nearest candidate edge/marker/playhead
     /// within `threshold` seconds of `time`, else `time` unchanged.
+    /// Ties (e.g. a join is both the previous clip's end and the next
+    /// clip's start) break toward the higher-priority candidate: playhead
+    /// > marker > clip start > clip end > timeline start.
     public func snap(_ time: Double, threshold: Double = 0.1, playhead: Double? = nil) -> (time: Double, snapped: Bool, kind: String?) {
-        var candidates: [(Double, String)] = [(0, "timeline start")]
+        var candidates: [(time: Double, kind: String, priority: Int)] = [(0, "timeline start", 0)]
         for clip in mainStoryline {
-            candidates.append((clip.startSeconds, "clip start"))
-            candidates.append((clip.endSeconds, "clip end"))
+            candidates.append((clip.startSeconds, "clip start", 2))
+            candidates.append((clip.endSeconds, "clip end", 1))
         }
         for connected in connectedClips {
             let start = connected.absoluteStart(in: self)
-            candidates.append((start, "connected clip"))
-            candidates.append((start + connected.clip.durationSeconds, "connected clip end"))
+            candidates.append((start, "connected clip", 2))
+            candidates.append((start + connected.clip.durationSeconds, "connected clip end", 1))
         }
         for marker in markers {
-            candidates.append((marker.timeSeconds, "marker"))
+            candidates.append((marker.timeSeconds, "marker", 3))
         }
-        if let playhead { candidates.append((playhead, "playhead")) }
-        var best: (Double, String)? = nil
+        if let playhead { candidates.append((playhead, "playhead", 4)) }
+        var best: (time: Double, kind: String, priority: Int)? = nil
+        var bestDistance = Double.greatestFiniteMagnitude
         for candidate in candidates {
-            guard abs(candidate.0 - time) <= threshold else { continue }
-            if best == nil || abs(candidate.0 - time) < abs(best!.0 - time) {
+            let distance = abs(candidate.time - time)
+            guard distance <= threshold else { continue }
+            if best == nil || distance < bestDistance
+                || (distance == bestDistance && candidate.priority > best!.priority) {
                 best = candidate
+                bestDistance = distance
             }
         }
         if let best {
-            return (best.0, true, best.1)
+            return (best.time, true, best.kind)
         }
         return (time, false, nil)
     }
