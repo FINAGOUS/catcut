@@ -177,6 +177,43 @@ public enum MediaProber {
         }
     }
 
+    /// Bit depth from the codec configuration atoms in the format
+    /// description, or from the FourCC for ProRes. Returns nil when the
+    /// atoms are absent (caller records a warning).
+    /// - HEVC (hvc1/hev1): HEVCDecoderConfigurationRecord byte 17, low
+    ///   3 bits = bit_depth_luma_minus8.
+    /// - H.264 (avc1): AVCDecoderConfigurationRecord byte 1 = profile;
+    ///   110 (High 10) and 122 (High 4:2:2) are 10-bit, 66/77/88/100 are
+    ///   8-bit; anything else is ambiguous (depth lives in the SPS).
+    /// - ProRes: the 422 family (apcn/apch/apcs/apco) is 10-bit, the
+    ///   4444 family (ap4h/ap4x) is 12-bit.
+    private static func bitDepthFromFormatDescription(_ desc: CMFormatDescription, codec: String?) -> Int? {
+        let atoms = CMFormatDescriptionGetExtension(
+            desc, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? [String: Any]
+        switch codec?.lowercased() {
+        case "hvc1", "hev1":
+            if let hvcC = atoms?["hvcC"] as? Data, hvcC.count > 17 {
+                return Int(hvcC[17] & 0x07) + 8
+            }
+            return nil
+        case "avc1":
+            if let avcC = atoms?["avcC"] as? Data, avcC.count > 1 {
+                switch avcC[1] {
+                case 110, 122: return 10
+                case 66, 77, 88, 100: return 8
+                default: return nil
+                }
+            }
+            return nil
+        case "apcn", "apch", "apcs", "apco":
+            return 10
+        case "ap4h", "ap4x":
+            return 12
+        default:
+            return nil
+        }
+    }
+
     /// Probes a media file. Never throws; missing values become
     /// estimates/defaults and are recorded in `warnings`.
     public static func probe(url: URL) async -> ProbeResult {
@@ -217,10 +254,12 @@ public enum MediaProber {
             if let descriptions = await loadWithTimeout({ try await track.load(.formatDescriptions) }),
                let desc = descriptions.first {
                 result.videoCodec = fourCCString(CMFormatDescriptionGetMediaSubType(desc))
-                if let depth = CMFormatDescriptionGetExtension(
-                    desc, extensionKey: kCMFormatDescriptionExtension_Depth) as? NSNumber {
-                    result.bitDepth = depth.intValue
-                } else {
+                // Bit depth comes from the codec configuration atoms (see
+                // bitDepthFromFormatDescription). The old Depth-extension
+                // read returned 24 ("millions of colors") for both 8-bit
+                // and 10-bit files, so it cannot distinguish bit depths.
+                result.bitDepth = bitDepthFromFormatDescription(desc, codec: result.videoCodec)
+                if result.bitDepth == nil {
                     result.warnings.append("Bit depth unknown.")
                 }
                 // Note: there is no kCMFormatDescriptionExtension_ChromaSubsampling
