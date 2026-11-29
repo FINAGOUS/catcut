@@ -370,6 +370,32 @@ public struct TimelineDocument: Codable, Equatable {
         tracks[index].hidden = hidden
     }
 
+    // MARK: Colour (S9 merge)
+
+    /// Sets the colour/picture settings of one clip wherever it lives
+    /// (main storyline, connected, secondary). Returns false when the
+    /// clip id is unknown. Merge glue for the colour panel's
+    /// "Apply colour to selected clip" trigger — the render pre-pass
+    /// already reads `clip.color`.
+    @discardableResult
+    public mutating func setColor(_ settings: ColorLayerSettings?, forClipId id: UUID) -> Bool {
+        if let index = mainStoryline.firstIndex(where: { $0.id == id }) {
+            mainStoryline[index].color = settings
+            return true
+        }
+        if let index = connectedClips.firstIndex(where: { $0.clip.id == id }) {
+            connectedClips[index].clip.color = settings
+            return true
+        }
+        for storyline in secondaryStorylines.indices {
+            if let index = secondaryStorylines[storyline].clips.firstIndex(where: { $0.id == id }) {
+                secondaryStorylines[storyline].clips[index].color = settings
+                return true
+            }
+        }
+        return false
+    }
+
     /// Tracks carrying a role (per-role lanes).
     public func tracks(forRole role: String) -> [TimelineTrack] {
         tracks.filter { $0.role == role }
