@@ -1134,6 +1134,18 @@ public struct KeyingSettings: Codable, Equatable {
         self.outlineThickness = max(0, outlineThickness)
     }
 
+    // Tuples do not conform to Equatable, so synthesis is impossible:
+    // compare the outline colour component-wise.
+    public static func == (lhs: KeyingSettings, rhs: KeyingSettings) -> Bool {
+        lhs.chroma == rhs.chroma
+            && lhs.portraitMask == rhs.portraitMask
+            && lhs.background == rhs.background
+            && lhs.outlineColor?.r == rhs.outlineColor?.r
+            && lhs.outlineColor?.g == rhs.outlineColor?.g
+            && lhs.outlineColor?.b == rhs.outlineColor?.b
+            && lhs.outlineThickness == rhs.outlineThickness
+    }
+
     // (r,g,b) tuples are not Codable; encode the outline colour manually.
     private enum CodingKeys: String, CodingKey {
         case chroma, portraitMask, background, outlineR, outlineG, outlineB, outlineThickness
