@@ -179,7 +179,7 @@ final class ExportUpscaleTests: XCTestCase {
 
     func testRealExportUpscaleDoublesDimensions() async throws {
         let url = try await s8VideoURL(duration: 0.5)
-        let item = try await MediaImporter.importFile(url: url)
+        let item = try await MediaImporter.importFile(url: url).item
         let doc = try s8DocumentForItem(item, duration: 0.5)
         let outURL = dir.appendingPathComponent("upscale-2x.mp4")
         let settings = ExportSettings(
@@ -206,7 +206,7 @@ final class ExportUpscaleTests: XCTestCase {
 
     func testRealExportAIModeFailsHonestlyBeforeEncoding() async throws {
         let url = try await s8VideoURL(duration: 0.5)
-        let item = try await MediaImporter.importFile(url: url)
+        let item = try await MediaImporter.importFile(url: url).item
         let doc = try s8DocumentForItem(item, duration: 0.5)
         let outURL = dir.appendingPathComponent("upscale-ai.mp4")
         let settings = ExportSettings(
