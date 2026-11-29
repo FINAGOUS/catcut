@@ -1,11 +1,11 @@
-# CatCut macOS native — S1 media pipeline build (manual trigger only).
+# CatCut macOS native — S2 timeline build (manual trigger only).
 # Builds the Swift Package, runs XCTest, assembles the .app bundle
 # (ad-hoc signed), smoke-tests it, builds a .dmg with hdiutil, mounts the
 # DMG and launches the app from it, then uploads the DMG as a private
 # workflow artifact. No Release is created. No GPL encoder is involved.
 # Pattern reused from v2-build.yml (pinned checkout SHA, artifact uploads).
 
-name: Build CatCut macOS (S1)
+name: Build CatCut macOS (S2)
 
 on:
   workflow_dispatch:
@@ -83,6 +83,22 @@ jobs:
         timeout-minutes: 6
         run: swift test --package-path macos --filter 'MediaPipelineTests.testThumbnail|MediaPipelineTests.testWaveform|MediaPipelineTests.testStore|MediaPipelineTests.testMediaItem' 2>&1 | tee -a macos-test.log
 
+      - name: Test timeline model (ripple/snap/connect/roles/tracks/split/trim)
+        timeout-minutes: 6
+        run: swift test --package-path macos --filter 'TimelineTests.testRipple|TimelineTests.testSnap|TimelineTests.testConnect|TimelineTests.testBreakConnection|TimelineTests.testDeleteMain|TimelineTests.testRole|TimelineTests.testTrack|TimelineTests.testSplit|TimelineTests.testTrim|TimelineTests.testValidate' 2>&1 | tee -a macos-test.log
+
+      - name: Test transitions, keyframes, speed, edits
+        timeout-minutes: 6
+        run: swift test --package-path macos --filter 'TimelineTests.testTransition|TimelineTests.testKeyframe|TimelineTests.testSpeed|TimelineTests.testThreePoint|TimelineTests.testReplace|TimelineTests.testJCut|TimelineTests.testLCut|TimelineTests.testPaste|TimelineTests.testAdjustment|TimelineTests.testAudition' 2>&1 | tee -a macos-test.log
+
+      - name: Test markers, chapters, search, compound, multicam, evaluation
+        timeout-minutes: 6
+        run: swift test --package-path macos --filter 'TimelineTests.testMarker|TimelineTests.testSearch|TimelineTests.testCompound|TimelineTests.testMulticam|TimelineTests.testEvaluate|TimelineTests.testProjectTimeline|TimelineTests.testTimelineJSON' 2>&1 | tee -a macos-test.log
+
+      - name: Test render consistency and timeline UI
+        timeout-minutes: 6
+        run: swift test --package-path macos --filter 'TimelineTests.testRender|TimelineTests.testPreviewExport|TimelineTests.testTimelineUI' 2>&1 | tee -a macos-test.log
+
       - name: Assemble .app bundle
         run: |
           set -euo pipefail
@@ -100,8 +116,8 @@ jobs:
             <key>CFBundleName</key><string>CatCut</string>
             <key>CFBundleDisplayName</key><string>CatCut</string>
             <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleVersion</key><string>0.2.0</string>
-            <key>CFBundleShortVersionString</key><string>0.2.0</string>
+            <key>CFBundleVersion</key><string>0.3.0</string>
+            <key>CFBundleShortVersionString</key><string>0.3.0</string>
             <key>LSMinimumSystemVersion</key><string>14.0</string>
             <key>NSPrincipalClass</key><string>NSApplication</string>
             <key>NSHighResolutionCapable</key><true/>
@@ -132,10 +148,10 @@ jobs:
       - name: Build DMG
         run: |
           set -euo pipefail
-          rm -f CatCut-0.2.0-macos-arm64.dmg
-          hdiutil create -volname CatCut -srcfolder CatCut.app -ov -format UDZO CatCut-0.2.0-macos-arm64.dmg
-          shasum -a 256 CatCut-0.2.0-macos-arm64.dmg | tee dmg-sha256.txt
-          ls -lh CatCut-0.2.0-macos-arm64.dmg
+          rm -f CatCut-0.3.0-macos-arm64.dmg
+          hdiutil create -volname CatCut -srcfolder CatCut.app -ov -format UDZO CatCut-0.3.0-macos-arm64.dmg
+          shasum -a 256 CatCut-0.3.0-macos-arm64.dmg | tee dmg-sha256.txt
+          ls -lh CatCut-0.3.0-macos-arm64.dmg
 
       - name: Verify DMG mounts and app launches from it
         run: |
@@ -143,7 +159,7 @@ jobs:
           MOUNT=/tmp/catcut-dmg-mount
           rm -rf "$MOUNT"
           mkdir -p "$MOUNT"
-          hdiutil attach CatCut-0.2.0-macos-arm64.dmg -mountpoint "$MOUNT" -readonly -noautoopen -nobrowse
+          hdiutil attach CatCut-0.3.0-macos-arm64.dmg -mountpoint "$MOUNT" -readonly -noautoopen -nobrowse
           ls -la "$MOUNT/CatCut.app/Contents/MacOS/"
           OUT=$("$MOUNT/CatCut.app/Contents/MacOS/CatCut" --smoke-test)
           echo "$OUT"
@@ -154,15 +170,15 @@ jobs:
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v4
         with:
-          name: catcut-macos-s1-dmg
-          path: CatCut-0.2.0-macos-arm64.dmg
+          name: catcut-macos-s2-dmg
+          path: CatCut-0.3.0-macos-arm64.dmg
           retention-days: 7
 
       - name: Upload test log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: catcut-macos-s1-testlog
+          name: catcut-macos-s2-testlog
           path: |
             macos-test.log
             dmg-sha256.txt
