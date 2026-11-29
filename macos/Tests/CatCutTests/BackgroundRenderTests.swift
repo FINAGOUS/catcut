@@ -77,6 +77,12 @@ final class BackgroundRenderTests: XCTestCase {
         let manager = BackgroundRenderManager()
         manager.enable()
         let fake = S8RecordingRenderer()
+        // The fake renderer returns instantly, so without a delay the
+        // background task can reach .done before the "active at once"
+        // assert below runs (a scheduling race, not a product bug).
+        // 0.5 s keeps the job active at the assert; the wait below
+        // still sees it finish.
+        fake.sleepNanoseconds = 500_000_000
         var marked: [ClosedRange<Double>] = []
         let id = manager.start(range: 0...2, renderer: fake.renderer()) { marked.append($0) }
         XCTAssertNotNil(id, "explicit start after enable() must queue a job")
