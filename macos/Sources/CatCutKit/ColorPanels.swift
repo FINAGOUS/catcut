@@ -129,7 +129,7 @@ public final class ColorPanelViewModel: ObservableObject {
     public func addLocalColourWindow(
         name: String, shape: LocalColourWindowShape,
         centre: CGPoint, size: CGSize = CGSize(width: 0.4, height: 0.4),
-        grade: AdvancedColor? = nil, frameRate: Double = Self.windowFrameRate
+        grade: AdvancedColor? = nil, frameRate: Double = ColorPanelViewModel.windowFrameRate
     ) -> LocalColourWindowPlan {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let windowGrade = grade ?? (self.grade.isIdentity ? AdvancedColor(brightness: 0.25) : self.grade)
@@ -209,7 +209,7 @@ public final class ColorPanelViewModel: ObservableObject {
     /// `BeautyFaceTracker.plan(from:detector:frames:)`). No face
     /// means an honest empty result: the plan is cleared and beauty
     /// applies nowhere — rects are never invented.
-    public func detectFaces(on image: CGImage, detector: any FaceDetector, frameRate: Double = Self.beautyFrameRate) async {
+    public func detectFaces(on image: CGImage, detector: any FaceDetector, frameRate: Double = ColorPanelViewModel.beautyFrameRate) async {
         beautyDetectionState = .detecting
         do {
             let faces = try await detector.detectFaces(in: image)
@@ -232,7 +232,7 @@ public final class ColorPanelViewModel: ObservableObject {
 
     /// Detect faces on the loaded preview frame with Vision (the
     /// production detector). No-op when no frame is loaded yet.
-    public func detectFacesOnCurrentFrame(frameRate: Double = Self.beautyFrameRate) async {
+    public func detectFacesOnCurrentFrame(frameRate: Double = ColorPanelViewModel.beautyFrameRate) async {
         guard let frame = currentFrame else { return }
         await detectFaces(on: frame, detector: VisionFaceDetector(), frameRate: frameRate)
     }
@@ -253,9 +253,9 @@ public final class ColorPanelViewModel: ObservableObject {
     public func colorLayerSettings() -> ColorLayerSettings {
         ColorLayerSettings(
             grade: grade,
+            beauty: trackedBeauty == nil ? nil : beautySettings,
             localColourWindows: localColourWindowPlans.isEmpty ? nil : localColourWindowPlans,
-            trackedBeauty: trackedBeauty,
-            beauty: trackedBeauty == nil ? nil : beautySettings)
+            trackedBeauty: trackedBeauty)
     }
 
     @Published public var pendingMask: ShapeMask? = nil
