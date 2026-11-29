@@ -153,8 +153,9 @@ public enum MediaProber {
                 } else {
                     result.warnings.append("Bit depth unknown.")
                 }
-                result.chromaSubsampling = CMFormatDescriptionGetExtension(
-                    desc, extensionKey: kCMFormatDescriptionExtension_ChromaSubsampling) as? String
+                // Note: there is no kCMFormatDescriptionExtension_ChromaSubsampling
+                // constant in this SDK, so chroma stays nil (unknown) rather
+                // than guessing from an unverified key string.
                 result.colorPrimaries = CMFormatDescriptionGetExtension(
                     desc, extensionKey: kCMFormatDescriptionExtension_ColorPrimaries) as? String
                 result.transferFunction = CMFormatDescriptionGetExtension(
