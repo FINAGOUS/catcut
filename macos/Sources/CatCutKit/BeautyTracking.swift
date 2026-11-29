@@ -197,6 +197,14 @@ public struct TrackedBeautyPlan: Codable, Equatable {
         self.settings = settings
     }
 
+    /// A plan from a single detected face (one sampled frame): the
+    /// face rect holds for every source time until a multi-frame
+    /// tracking pass replaces the points. Used by the colour panel's
+    /// Detect-faces entry, which only has the current frame.
+    public init(singleFace face: FaceRect, frameRate: Double, settings: BeautySettings = BeautySettings()) {
+        self.init(frameRate: frameRate, points: BeautyFaceTracker.track(rects: [face], frameRate: frameRate), settings: settings)
+    }
+
     private func index(at time: Double) -> Int? {
         guard frameRate > 0, !points.isEmpty else { return nil }
         return min(points.count - 1, max(0, Int(time * frameRate)))
