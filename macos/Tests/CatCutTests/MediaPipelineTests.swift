@@ -11,13 +11,14 @@ import XCTest
 
 final class TestMediaFactory {
     /// Waits until a writer input can accept more data, giving up after
-    /// 30 s (a stuck encoder must fail the factory — returning nil turns
-    /// into XCTSkip — instead of hanging the test run forever).
+    /// 10 s (a healthy encoder becomes ready in milliseconds; a stuck
+    /// one must fail the factory — returning nil turns into XCTSkip, and
+    /// the helpers retry once — instead of hanging the test run).
     private static func waitUntilReady(_ input: AVAssetWriterInput) async -> Bool {
-        let deadline = Date().addingTimeInterval(30)
+        let deadline = Date().addingTimeInterval(10)
         while !input.isReadyForMoreMediaData {
             if Date() > deadline {
-                print("FACTORY TIMEOUT: writer input (\(input.mediaType.rawValue)) not ready for 30s; giving up")
+                print("FACTORY TIMEOUT: writer input (\(input.mediaType.rawValue)) not ready for 10s; giving up")
                 return false
             }
             try? await Task.sleep(nanoseconds: 5_000_000)
@@ -255,42 +256,52 @@ final class MediaPipelineTests: XCTestCase {
     // MARK: Media factories (skip, never fake, when the runner cannot encode)
 
     private func h264URL(includeAudio: Bool = false, width: Int = 1280, height: Int = 720, duration: Double = 2.0) async throws -> URL {
-        let url = dir.appendingPathComponent("h264-\(width)x\(height)-\(UUID().uuidString).mp4")
-        if let made = try await TestMediaFactory.makeVideo(
-            url: url, codec: .h264,
-            pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-            width: width, height: height, durationSeconds: duration, includeAudio: includeAudio) {
-            return made
+        // The runner's hardware encoder stalls flakily; retry once with a
+        // fresh URL before giving up and skipping.
+        for _ in 0..<2 {
+            let url = dir.appendingPathComponent("h264-\(width)x\(height)-\(UUID().uuidString).mp4")
+            if let made = try await TestMediaFactory.makeVideo(
+                url: url, codec: .h264,
+                pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                width: width, height: height, durationSeconds: duration, includeAudio: includeAudio) {
+                return made
+            }
         }
         throw XCTSkip("H.264 test media could not be written on this runner")
     }
 
     private func hevcURL() async throws -> URL {
-        let url = dir.appendingPathComponent("hevc-1080p-\(UUID().uuidString).mp4")
-        if let made = try await TestMediaFactory.makeVideo(
-            url: url, codec: .hevc,
-            pixelFormat: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
-            width: 1920, height: 1080, durationSeconds: 2.0) {
-            return made
+        for _ in 0..<2 {
+            let url = dir.appendingPathComponent("hevc-1080p-\(UUID().uuidString).mp4")
+            if let made = try await TestMediaFactory.makeVideo(
+                url: url, codec: .hevc,
+                pixelFormat: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
+                width: 1920, height: 1080, durationSeconds: 2.0) {
+                return made
+            }
         }
         throw XCTSkip("HEVC 10-bit test media could not be written on this runner")
     }
 
     private func proresURL() async throws -> URL {
-        let url = dir.appendingPathComponent("prores-720p-\(UUID().uuidString).mp4")
-        if let made = try await TestMediaFactory.makeVideo(
-            url: url, codec: .proRes422,
-            pixelFormat: kCVPixelFormatType_422YpCbCr8,
-            width: 1280, height: 720, durationSeconds: 1.0) {
-            return made
+        for _ in 0..<2 {
+            let url = dir.appendingPathComponent("prores-720p-\(UUID().uuidString).mp4")
+            if let made = try await TestMediaFactory.makeVideo(
+                url: url, codec: .proRes422,
+                pixelFormat: kCVPixelFormatType_422YpCbCr8,
+                width: 1280, height: 720, durationSeconds: 1.0) {
+                return made
+            }
         }
         throw XCTSkip("ProRes test media could not be written on this runner")
     }
 
     private func toneAudioURL() async throws -> URL {
-        let url = dir.appendingPathComponent("tone-\(UUID().uuidString).m4a")
-        if let made = try await TestMediaFactory.makeToneAudio(url: url, durationSeconds: 2.0) {
-            return made
+        for _ in 0..<2 {
+            let url = dir.appendingPathComponent("tone-\(UUID().uuidString).m4a")
+            if let made = try await TestMediaFactory.makeToneAudio(url: url, durationSeconds: 2.0) {
+                return made
+            }
         }
         throw XCTSkip("AAC tone test media could not be written on this runner")
     }
@@ -311,23 +322,6 @@ final class MediaPipelineTests: XCTestCase {
 
     func testProbeHEVC10Bit() async throws {
         let url = try await hevcURL()
-        // Diagnostic: dump the hvcC record bytes so the bit-depth offset
-        // can be verified against the real record (do not remove until
-        // bitDepth detection is confirmed on CI).
-        let asset = AVAsset(url: url)
-        if let track = try? await asset.loadTracks(withMediaType: .video).first,
-           let descs = try? await track.load(.formatDescriptions),
-           let desc = descs.first,
-           let atoms = CMFormatDescriptionGetExtension(desc, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? [String: Any] {
-            print("DIAG atoms keys: \(atoms.keys.sorted())")
-            if let hvcC = atoms["hvcC"] as? Data {
-                print("DIAG hvcC (\(hvcC.count) bytes): \(hvcC.map { String(format: "%02x", $0) }.joined(separator: " "))")
-            } else {
-                print("DIAG: no hvcC atom in format description")
-            }
-        } else {
-            print("DIAG: could not load format description atoms")
-        }
         let probe = await MediaProber.probe(url: url)
         XCTAssertEqual(probe.durationSeconds, 2.0, accuracy: 0.05)
         XCTAssertEqual(probe.width, 1920)
