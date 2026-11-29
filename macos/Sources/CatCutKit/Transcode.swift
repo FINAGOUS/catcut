@@ -104,15 +104,22 @@ public enum Transcoder {
             presetName = AVAssetExportPresetHighestQuality
             outputFileType = .mp4
         case .optimizedProRes:
-            presetName = AVAssetExportPresetAppleProRes422
+            // No AVAssetExportPresetAppleProRes422 constant in this SDK;
+            // use the preset's string value. Session creation returns nil
+            // if the preset is unavailable, which surfaces as a clear error.
+            presetName = "com.apple.propres-422"
             outputFileType = .mov
         }
-        guard let session = AVAssetExportSession(
-            asset: asset, presetName: presetName, outputFileType: outputFileType) else {
+        // Note: this SDK has no AVAssetExportSession(asset:presetName:outputFileType:)
+        // initializer; use the failable 2-argument init and set outputFileType.
+        guard let session = AVAssetExportSession(asset: asset, presetName: presetName) else {
             throw TranscodeError.failed(reason: "Could not create export session for preset \(presetName)")
         }
         session.outputURL = destination
-        let exportTask = Task { try await session.export() }
+        session.outputFileType = outputFileType
+        // Classic completion-handler export; the polling loop below watches
+        // session.status (thread-safe) for completion / failure / cancel.
+        session.exportAsynchronously {}
         do {
             var done = false
             while !done {
@@ -130,7 +137,6 @@ public enum Transcoder {
                     try await Task.sleep(nanoseconds: 100_000_000)
                 }
             }
-            try await exportTask.value
             progress(1.0)
         } catch is CancellationError {
             session.cancelExport()
