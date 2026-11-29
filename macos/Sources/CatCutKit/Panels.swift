@@ -665,10 +665,11 @@ public struct ContentView: View {
     /// Camera. A tab whose panel is floating shows a dock hint instead.
     /// S4 adds Mixer / Audio Effects / Subtitles tabs.
     /// S5 adds the Recording tab.
+    /// S6 adds the AI Automation tab.
     private var rightColumn: some View {
         VStack(spacing: 0) {
             Picker("Panel", selection: $rightTab) {
-                ForEach([PanelID.inspector, .color, .maskKeying, .camera, .mixer, .audioEffects, .subtitles, .recording], id: \.self) { panel in
+                ForEach([PanelID.inspector, .color, .maskKeying, .camera, .mixer, .audioEffects, .subtitles, .recording, .automation], id: \.self) { panel in
                     Text(panel.title).tag(panel)
                 }
             }
@@ -684,6 +685,7 @@ public struct ContentView: View {
                 case .audioEffects: AudioEffectsPanelView()
                 case .subtitles: SubtitlePanelView()
                 case .recording: RecordingPanelView()
+                case .automation: AIAutomationPanelView()
                 default: InspectorPanelView()
                 }
             } else {
