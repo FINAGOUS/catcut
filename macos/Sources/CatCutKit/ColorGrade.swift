@@ -2064,6 +2064,23 @@ public struct ColorLayerSettings: Codable, Equatable {
             || beauty != nil || denoise != nil || canvas != nil
             || !(localColourWindows?.isEmpty ?? true) || trackedBeauty != nil
     }
+
+    /// Hand-written decode: every field falls back to its default, so
+    /// documents written before the S8 fields (or an empty `{}`) still
+    /// decode. The synthesized decoder would require `grade` and throw
+    /// keyNotFound on old documents.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        grade = c.decodeOrDefault(AdvancedColor.self, forKey: .grade, default: AdvancedColor())
+        shapeMask = try c.decodeIfPresent(ShapeMask.self, forKey: .shapeMask)
+        crop = try c.decodeIfPresent(LayerCrop.self, forKey: .crop)
+        keying = try c.decodeIfPresent(KeyingSettings.self, forKey: .keying)
+        beauty = try c.decodeIfPresent(BeautySettings.self, forKey: .beauty)
+        denoise = try c.decodeIfPresent(DenoiseSettings.self, forKey: .denoise)
+        canvas = try c.decodeIfPresent(CanvasComposition.self, forKey: .canvas)
+        localColourWindows = try c.decodeIfPresent([LocalColourWindowPlan].self, forKey: .localColourWindows)
+        trackedBeauty = try c.decodeIfPresent(TrackedBeautyPlan.self, forKey: .trackedBeauty)
+    }
 }
 
 /// Authored camera motion for one clip.
