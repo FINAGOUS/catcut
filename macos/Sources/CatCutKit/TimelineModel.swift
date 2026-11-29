@@ -576,6 +576,33 @@ public struct TimelineDocument: Codable, Equatable {
         }
     }
 
+    /// Beat-alternating variable speed (§1.2-8): applies
+    /// `BeatVariableSpeed` to a main-storyline clip — the clip's speed
+    /// curve alternates fast/slow per beat of `grid`, its timeline
+    /// duration becomes the exact time needed to play its source window
+    /// at those alternating rates, and every later clip ripples by the
+    /// change. The renderer needs no change: `FrameEvaluator` reads
+    /// `clip.sourceTime(at:)`, which follows `clip.speed`.
+    /// Returns the clip's new timeline duration.
+    @discardableResult
+    public mutating func applyBeatVariableSpeed(clipId: UUID, grid: BeatGrid, pattern: BeatSpeedPattern = .default) throws -> Double {
+        guard let index = mainStoryline.firstIndex(where: { $0.id == clipId }) else {
+            throw TimelineError.clipNotFound(id: clipId)
+        }
+        var clip = mainStoryline[index]
+        try requireUnlocked(track: clip.track)
+        let oldDuration = clip.durationSeconds
+        let newDuration = try BeatVariableSpeed.apply(to: &clip, grid: grid, pattern: pattern)
+        mainStoryline[index] = clip
+        let delta = newDuration - oldDuration
+        if delta != 0 {
+            for i in (index + 1)..<mainStoryline.count {
+                mainStoryline[i].startSeconds += delta
+            }
+        }
+        return newDuration
+    }
+
     // MARK: Snap
 
     /// Magnetic snap: returns the nearest candidate edge/marker/playhead
