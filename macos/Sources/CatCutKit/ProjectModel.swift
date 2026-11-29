@@ -112,7 +112,6 @@ public struct TimelineMarker: Codable, Equatable {
     public var timeSeconds: Double = 0
     public var color: String = "#FFD60A"
     public var text: String = ""
-    public init() {}
 }
 
 public struct Timeline: Codable, Equatable {
@@ -156,7 +155,6 @@ public struct SubtitleCue: Codable, Equatable {
     public var endSeconds: Double = 0
     public var text: String = ""
     public var style: String?
-    public init() {}
 }
 
 public struct SubtitleSettings: Codable, Equatable {
