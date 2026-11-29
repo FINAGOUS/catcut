@@ -35,9 +35,33 @@ jobs:
       - name: Build (release)
         run: swift build -c release --package-path macos
 
-      - name: Test
-        timeout-minutes: 20
-        run: swift test --package-path macos 2>&1 | tee macos-test.log
+      # Tests run in filtered groups (each with its own timeout) so a hung
+      # test is attributed to its group by the step that times out — a
+      # single `swift test` run stays silent when piped through tee because
+      # XCTest output is block-buffered and only flushes on exit/crash.
+      - name: Test S0 regression
+        timeout-minutes: 5
+        run: swift test --package-path macos --filter 'DockingTests|NativeBufferTests|ProjectModelTests' 2>&1 | tee macos-test.log
+
+      - name: Test decode (first frame)
+        timeout-minutes: 5
+        run: swift test --package-path macos --filter 'MediaPipelineTests.testDecodeFirstFrame' 2>&1 | tee -a macos-test.log
+
+      - name: Test probe and import
+        timeout-minutes: 5
+        run: swift test --package-path macos --filter 'MediaPipelineTests.testProbe|MediaPipelineTests.testImport' 2>&1 | tee -a macos-test.log
+
+      - name: Test proxy
+        timeout-minutes: 6
+        run: swift test --package-path macos --filter 'MediaPipelineTests.testProxy|MediaPipelineTests.testMissingProxy' 2>&1 | tee -a macos-test.log
+
+      - name: Test transcode
+        timeout-minutes: 6
+        run: swift test --package-path macos --filter 'MediaPipelineTests.testTranscode' 2>&1 | tee -a macos-test.log
+
+      - name: Test thumbnail, waveform, store
+        timeout-minutes: 6
+        run: swift test --package-path macos --filter 'MediaPipelineTests.testThumbnail|MediaPipelineTests.testWaveform|MediaPipelineTests.testStore|MediaPipelineTests.testMediaItem' 2>&1 | tee -a macos-test.log
 
       - name: Assemble .app bundle
         run: |
@@ -115,6 +139,7 @@ jobs:
           retention-days: 7
 
       - name: Upload test log
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: catcut-macos-s1-testlog
