@@ -11,6 +11,18 @@ import SwiftUI
 
 // MARK: - Colour panel view model
 
+/// Face-detection state for the beauty section: idle, detecting,
+/// found (with the detected count), none-found, or failed. The
+/// `.noneFound` case is a real result, not an error — it means the
+/// detector ran cleanly and saw nobody, so beauty applies nowhere.
+public enum BeautyDetectionState: Equatable, Sendable {
+    case idle
+    case detecting
+    case found(count: Int)
+    case noneFound
+    case failed(String)
+}
+
 public final class ColorPanelViewModel: ObservableObject {
     @Published public var grade: AdvancedColor = AdvancedColor()
     @Published public var library: LUTLibrary = LUTLibrary()
@@ -67,6 +79,185 @@ public final class ColorPanelViewModel: ObservableObject {
         selectedFilterPreset = preset
     }
 
+    // MARK: - S9c: preset selector, local colour windows, beauty tracking
+    //
+    // The panel is the grade state holder: presets replace `grade`,
+    // windows and the tracked beauty plan are stored here and exported
+    // as a `ColorLayerSettings` (grade + windows + tracked beauty) for
+    // the clip. The render pre-pass (`S3LayerPrepass`) already applies
+    // both — windows at their held centre, beauty inside the tracked
+    // face mask — so this panel only creates and lists them; it never
+    // renders. (No panel currently writes back to the selected clip,
+    // same as the existing LUT / still / pending-mask state; the host
+    // applies `colorLayerSettings()` to the clip, as it does for the
+    // AI panel's `aiEffects`.)
+
+    /// Categories of `FilterPresets.all`, in first-appearance order.
+    public var filterPresetCategories: [String] { FilterPresets.categories }
+
+    /// The presets in one category, for the grouped selector.
+    public func filterPresets(in category: String) -> [FilterPreset] {
+        FilterPresets.presets(in: category)
+    }
+
+    /// Clears the active-preset marker without touching the grade
+    /// (the grade stays as the preset left it, now manual).
+    public func clearSelectedFilterPreset() {
+        selectedFilterPreset = nil
+    }
+
+    // MARK: Local colour windows (S9c item 9)
+
+    @Published public var localColourWindowPlans: [LocalColourWindowPlan] = []
+    @Published public var selectedWindowID: UUID? = nil
+
+    /// Tracking sample rate for windows created from this panel.
+    public static let windowFrameRate: Double = 30
+
+    public var selectedWindowPlan: LocalColourWindowPlan? {
+        guard let id = selectedWindowID else { return nil }
+        return localColourWindowPlans.first { $0.window.id == id }
+    }
+
+    /// Creates a window placed by hand at `centre` and persists it.
+    /// The window's grade is the panel grade when that grade is
+    /// non-identity, otherwise a gentle +0.25 brightness lift — an
+    /// identity grade would make the window invisible (the render
+    /// path skips identity window grades), so a fresh window must
+    /// visibly change pixels out of the box. Pass `grade` to override.
+    @discardableResult
+    public func addLocalColourWindow(
+        name: String, shape: LocalColourWindowShape,
+        centre: CGPoint, size: CGSize = CGSize(width: 0.4, height: 0.4),
+        grade: AdvancedColor? = nil, frameRate: Double = Self.windowFrameRate
+    ) -> LocalColourWindowPlan {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let windowGrade = grade ?? (self.grade.isIdentity ? AdvancedColor(brightness: 0.25) : self.grade)
+        let window = LocalColourWindow(
+            name: trimmed.isEmpty ? "Window \(localColourWindowPlans.count + 1)" : trimmed,
+            shape: shape, size: size, grade: windowGrade)
+        let plan = LocalColourWindowPlan.placed(window: window, centre: centre, frameRate: frameRate)
+        localColourWindowPlans.append(plan)
+        selectedWindowID = window.id
+        return plan
+    }
+
+    public func removeLocalColourWindow(id: UUID) {
+        localColourWindowPlans.removeAll { $0.window.id == id }
+        if selectedWindowID == id { selectedWindowID = nil }
+    }
+
+    public func selectLocalColourWindow(id: UUID?) {
+        selectedWindowID = id
+    }
+
+    /// Moves the selected window to a new placed centre (the plan is
+    /// rebuilt as a placed plan; the window definition is preserved).
+    public func moveSelectedWindow(to centre: CGPoint) {
+        guard let id = selectedWindowID,
+              let i = localColourWindowPlans.firstIndex(where: { $0.window.id == id })
+        else { return }
+        let plan = localColourWindowPlans[i]
+        localColourWindowPlans[i] = LocalColourWindowPlan.placed(
+            window: plan.window, centre: centre, frameRate: plan.frameRate)
+    }
+
+    /// Re-grades the selected window with the panel's current grade.
+    public func applyCurrentGradeToSelectedWindow() {
+        guard let id = selectedWindowID,
+              let i = localColourWindowPlans.firstIndex(where: { $0.window.id == id })
+        else { return }
+        localColourWindowPlans[i].window.grade = grade
+    }
+
+    /// Sets one window's strength, clamped to 0...1.
+    public func setWindowOpacity(id: UUID, opacity: Double) {
+        guard let i = localColourWindowPlans.firstIndex(where: { $0.window.id == id }) else { return }
+        localColourWindowPlans[i].window.opacity = clamp01(opacity)
+    }
+
+    // MARK: Beauty tracking (S9c item 10)
+
+    @Published public var beautyDetectionState: BeautyDetectionState = .idle
+    @Published public var detectedFaces: [FaceRect] = []
+    @Published public var trackedBeauty: TrackedBeautyPlan? = nil
+    @Published public var beautySettings: BeautySettings = BeautySettings()
+    /// The current preview frame, set by the host when one is loaded.
+    /// Nil until then; the Detect button stays disabled and detection
+    /// is never run on a made-up frame.
+    @Published public var currentFrame: CGImage? = nil
+
+    /// Tracking sample rate for beauty plans created from this panel.
+    public static let beautyFrameRate: Double = 30
+
+    /// One-line status for the beauty section, derived from state.
+    public var beautyDetectionStatusText: String {
+        switch beautyDetectionState {
+        case .idle: return "Face detection not run yet."
+        case .detecting: return "Detecting faces…"
+        case .found(let count):
+            return count == 1
+                ? "1 face found — beauty follows the largest face."
+                : "\(count) faces found — beauty follows the largest face."
+        case .noneFound: return "No face detected in this frame — beauty is not applied."
+        case .failed(let message): return "Face detection failed: \(message)"
+        }
+    }
+
+    /// Runs `detector` on one frame and builds the tracked beauty
+    /// plan from the largest detected face (largest first, matching
+    /// `BeautyFaceTracker.plan(from:detector:frames:)`). No face
+    /// means an honest empty result: the plan is cleared and beauty
+    /// applies nowhere — rects are never invented.
+    public func detectFaces(on image: CGImage, detector: any FaceDetector, frameRate: Double = Self.beautyFrameRate) async {
+        beautyDetectionState = .detecting
+        do {
+            let faces = try await detector.detectFaces(in: image)
+                .filter { !$0.isEmpty }
+                .sorted { $0.width * $0.height > $1.width * $1.height }
+            detectedFaces = faces
+            if let largest = faces.first {
+                trackedBeauty = TrackedBeautyPlan(singleFace: largest, frameRate: frameRate, settings: beautySettings)
+                beautyDetectionState = .found(count: faces.count)
+            } else {
+                trackedBeauty = nil
+                beautyDetectionState = .noneFound
+            }
+        } catch {
+            detectedFaces = []
+            trackedBeauty = nil
+            beautyDetectionState = .failed(error.localizedDescription)
+        }
+    }
+
+    /// Detect faces on the loaded preview frame with Vision (the
+    /// production detector). No-op when no frame is loaded yet.
+    public func detectFacesOnCurrentFrame(frameRate: Double = Self.beautyFrameRate) async {
+        guard let frame = currentFrame else { return }
+        await detectFaces(on: frame, detector: VisionFaceDetector(), frameRate: frameRate)
+    }
+
+    public func clearBeautyPlan() {
+        trackedBeauty = nil
+        detectedFaces = []
+        beautyDetectionState = .idle
+    }
+
+    // MARK: Export to the render path
+
+    /// The clip's colour settings from this panel: the grade, the
+    /// persisted window plans (nil when there are none) and the
+    /// tracked beauty plan with its beauty settings (nil when no face
+    /// has been found, so the pre-pass applies beauty nowhere).
+    /// `S3LayerPrepass` applies all three; the panel never renders.
+    public func colorLayerSettings() -> ColorLayerSettings {
+        ColorLayerSettings(
+            grade: grade,
+            localColourWindows: localColourWindowPlans.isEmpty ? nil : localColourWindowPlans,
+            trackedBeauty: trackedBeauty,
+            beauty: trackedBeauty == nil ? nil : beautySettings)
+    }
+
     @Published public var pendingMask: ShapeMask? = nil
     @Published public var pendingZoomAmplitude: Double = 1.0
 
@@ -94,6 +285,10 @@ public struct ColorPanelView: View {
     @State private var lutSearch = ""
     @State private var selectedWheel: WheelZone = .midtones
     @State private var showScopes = true
+    @State private var newWindowName = ""
+    @State private var newWindowShape: LocalColourWindowShape = .ellipse
+    @State private var newWindowCentreX = 0.5
+    @State private var newWindowCentreY = 0.5
 
     public init() {}
 
@@ -107,6 +302,9 @@ public struct ColorPanelView: View {
                     hslSection
                     whiteBalanceSection
                     lutSection
+                    filterPresetSection
+                    localColourWindowSection
+                    beautyTrackingSection
                     colorManagementSection
                     if showScopes { scopeSection }
                     beforeAfterSection
@@ -259,6 +457,170 @@ public struct ColorPanelView: View {
             Text("Import a .cube file (17 or 33 grid) from the file menu in a later step; the parser rejects anything else.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: - S9c sections
+
+    private var filterPresetSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Filter Presets").font(.subheadline).bold()
+            Text(model.selectedFilterPreset.map { "Active: \($0.name) — \($0.blurb)" } ?? "No preset applied — the grade is manual.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            ForEach(model.filterPresetCategories, id: \.self) { category in
+                Text(category).font(.caption).bold()
+                ForEach(model.filterPresets(in: category), id: \.id) { preset in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(preset.name)
+                            Text(preset.blurb).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if model.selectedFilterPreset?.id == preset.id {
+                            Text("Applied").font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            Button("Apply") { model.applyFilterPreset(preset) }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                        }
+                    }
+                }
+            }
+            Button("Clear preset (keep grade)") { model.clearSelectedFilterPreset() }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(model.selectedFilterPreset == nil)
+        }
+    }
+
+    private func windowSummary(_ plan: LocalColourWindowPlan) -> String {
+        let centre = plan.centreHolding(at: 0) ?? CGPoint(x: 0.5, y: 0.5)
+        return String(format: "%@ · %@ · (%.2f, %.2f)", plan.window.name, plan.window.shape.rawValue.capitalized, centre.x, centre.y)
+    }
+
+    private var localColourWindowSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Local Colour Windows").font(.subheadline).bold()
+            Text("Place a window on the frame; its grade applies only inside the window, and the window follows its tracked centre. Windows are stored on the panel and applied by the render pre-pass.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            TextField("Window name", text: $newWindowName)
+                .textFieldStyle(.roundedBorder)
+            Picker("Shape", selection: $newWindowShape) {
+                ForEach(LocalColourWindowShape.allCases, id: \.self) { shape in
+                    Text(shape.rawValue.capitalized).tag(shape)
+                }
+            }
+            .pickerStyle(.segmented)
+            HStack {
+                Text("Centre X")
+                Slider(value: $newWindowCentreX, in: 0...1)
+                Text("\(newWindowCentreX, specifier: "%.2f")").font(.caption)
+            }
+            HStack {
+                Text("Centre Y")
+                Slider(value: $newWindowCentreY, in: 0...1)
+                Text("\(newWindowCentreY, specifier: "%.2f")").font(.caption)
+            }
+            Button("Add window") {
+                model.addLocalColourWindow(
+                    name: newWindowName, shape: newWindowShape,
+                    centre: CGPoint(x: newWindowCentreX, y: newWindowCentreY))
+                newWindowName = ""
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            if model.localColourWindowPlans.isEmpty {
+                Text("No windows yet.").font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(model.localColourWindowPlans, id: \.window.id) { plan in
+                HStack {
+                    Button(windowSummary(plan)) {
+                        model.selectLocalColourWindow(id: plan.window.id)
+                    }
+                    .buttonStyle(.plain)
+                    .font(.caption)
+                    if model.selectedWindowID == plan.window.id {
+                        Text("Selected").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Delete") { model.removeLocalColourWindow(id: plan.window.id) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+            }
+            if let selected = model.selectedWindowPlan {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Selected: \(selected.window.name)").font(.caption).bold()
+                    HStack {
+                        Text("Strength")
+                        Slider(value: Binding(
+                            get: { model.selectedWindowPlan?.window.opacity ?? 1 },
+                            set: { if let id = model.selectedWindowID { model.setWindowOpacity(id: id, opacity: $0) } }),
+                            in: 0...1)
+                        Text("\(selected.window.opacity, specifier: "%.2f")").font(.caption)
+                    }
+                    HStack {
+                        Text("Centre X")
+                        Slider(value: Binding(
+                            get: { model.selectedWindowPlan?.centreHolding(at: 0)?.x ?? 0.5 },
+                            set: { let y = model.selectedWindowPlan?.centreHolding(at: 0)?.y ?? 0.5; model.moveSelectedWindow(to: CGPoint(x: $0, y: y)) }),
+                            in: 0...1)
+                    }
+                    HStack {
+                        Text("Centre Y")
+                        Slider(value: Binding(
+                            get: { model.selectedWindowPlan?.centreHolding(at: 0)?.y ?? 0.5 },
+                            set: { let x = model.selectedWindowPlan?.centreHolding(at: 0)?.x ?? 0.5; model.moveSelectedWindow(to: CGPoint(x: x, y: $0)) }),
+                            in: 0...1)
+                    }
+                    Button("Apply current grade to window") { model.applyCurrentGradeToSelectedWindow() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+            }
+        }
+    }
+
+    private var beautyTrackingSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Beauty Tracking").font(.subheadline).bold()
+            Text("Detects faces on the current frame with Vision and follows the largest face. Beauty applies only inside the tracked face mask in the render pre-pass; when no face is found, nothing is applied.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack {
+                Button("Detect faces") {
+                    Task { await model.detectFacesOnCurrentFrame() }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(model.currentFrame == nil || model.beautyDetectionState == .detecting)
+                if model.currentFrame == nil {
+                    Text("No frame loaded yet.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Text(model.beautyDetectionStatusText).font(.caption).foregroundStyle(.secondary)
+            ForEach(model.detectedFaces.indices, id: \.self) { i in
+                let face = model.detectedFaces[i]
+                Text("Face \(i + 1): x \(face.x, specifier: "%.2f") · y \(face.y, specifier: "%.2f") · \(face.width, specifier: "%.2f") × \(face.height, specifier: "%.2f") · confidence \(face.confidence, specifier: "%.2f")")
+                    .font(.caption)
+            }
+            if model.trackedBeauty != nil {
+                HStack {
+                    Text("Smoothing")
+                    Slider(value: $model.beautySettings.smoothing, in: 0...1)
+                    Text("\(model.beautySettings.smoothing, specifier: "%.2f")").font(.caption)
+                }
+                HStack {
+                    Text("Brightening")
+                    Slider(value: $model.beautySettings.brightening, in: 0...1)
+                    Text("\(model.beautySettings.brightening, specifier: "%.2f")").font(.caption)
+                }
+                Button("Clear beauty plan") { model.clearBeautyPlan() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
         }
     }
 
