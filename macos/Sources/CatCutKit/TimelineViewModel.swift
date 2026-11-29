@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import SwiftUI
@@ -19,9 +20,29 @@ public final class TimelineViewModel: ObservableObject {
     @Published public var snapIndicator: (time: Double, kind: String)? = nil
     @Published public var showKeyframeLane: Bool = false
     @Published public var lastError: String? = nil
+    /// S7: which timeline ranges have actually been rendered (the
+    /// timeline panel draws this yellow→blue). Marked when a frame is
+    /// evaluated here or when an export finishes.
+    @Published public var renderState = RenderStateStore()
+    /// S7: true while the Option (⌥/Alt) key is held. The timeline
+    /// panel installs the monitor on appear; delete uses it to break
+    /// the audio link for that one delete only.
+    @Published public var altKeyHeld: Bool = false
+    private var altKeyMonitor: Any? = nil
 
     public init(document: TimelineDocument = TimelineDocument()) {
         self.document = document
+    }
+
+    /// Installs the Option-key monitor (once). Reads
+    /// `NSEvent.modifierFlags` on flagsChanged; the monitor is local
+    /// to the app and returns every event unmodified.
+    public func startAltKeyMonitor() {
+        guard altKeyMonitor == nil else { return }
+        altKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            self?.altKeyHeld = event.modifierFlags.contains(.option)
+            return event
+        }
     }
 
     // MARK: Selection & playhead
@@ -88,7 +109,9 @@ public final class TimelineViewModel: ObservableObject {
     public func rippleDeleteSelected() {
         guard let id = selectedClipID else { return }
         do {
-            try document.deleteMain(id: id)
+            // S7: holding ⌥ (Option) breaks the audio link for this
+            // delete only — the linked audio clip stays put.
+            try document.deleteMain(id: id, breakLinkTemporarily: altKeyHeld)
             selectedClipID = nil
         } catch {
             lastError = error.localizedDescription
@@ -187,7 +210,18 @@ public final class TimelineViewModel: ObservableObject {
     }
 
     /// FrameScene for the current playhead (used by the preview panel).
+    /// Evaluating a frame is rendering it, so the playhead's frame
+    /// range is marked rendered (S7 render state).
     public func currentScene() -> FrameScene {
-        FrameEvaluator.evaluate(document, at: playheadSeconds)
+        let frameDuration = 1 / max(1, document.frameRate)
+        renderState.markRendered(playheadSeconds...(playheadSeconds + frameDuration))
+        return FrameEvaluator.evaluate(document, at: playheadSeconds)
+    }
+
+    /// Marks the whole timeline rendered (called when a background
+    /// export finishes — every frame of it was produced).
+    public func markExported() {
+        guard document.durationSeconds > 0 else { return }
+        renderState.markRendered(0...document.durationSeconds)
     }
 }
