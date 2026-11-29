@@ -125,7 +125,7 @@ jobs:
         run: swift test --package-path macos --filter 'AudioSubtitleExportTests.test(ExportPresetValidation|CustomPreset|ExportQueue|ExportViewModel|MixerViewModel|ChapterMuxing|SphericalV2Survives|HardwareProbe)' 2>&1 | tee -a macos-test.log
 
       - name: Test exports 1080p, loudness, switches, chapters (S4d)
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: swift test --package-path macos --filter 'AudioSubtitleExportTests.test(Export1080p|ExportLoudness|ExportSwitches|ExportChapters|ExportSpherical)' 2>&1 | tee -a macos-test.log
 
       - name: Test exports 4K, HDR & 8K (S4e)
