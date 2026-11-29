@@ -222,6 +222,10 @@ public struct ExportSettings: Codable, Equatable {
     public var sidecarFormat: SidecarFormat
     public var normalizeLoudness: Bool
     public var loudnessTargetLufs: Double
+    /// S8 §1.7-5: interpolate to this frame rate at export (nil = off).
+    public var interpolationTargetFps: Double?
+    /// S8 §1.7-6: upscale at export (nil = off).
+    public var upscale: ExportUpscaleOptions?
 
     public init(
         preset: ExportPreset,
@@ -233,7 +237,9 @@ public struct ExportSettings: Codable, Equatable {
         subtitleMode: SubtitleOutputMode = .sidecar,
         sidecarFormat: SidecarFormat = .srt,
         normalizeLoudness: Bool = true,
-        loudnessTargetLufs: Double = -16
+        loudnessTargetLufs: Double = -16,
+        interpolationTargetFps: Double? = nil,
+        upscale: ExportUpscaleOptions? = nil
     ) {
         self.preset = preset
         self.bitrateTier = bitrateTier ?? preset.bitrateTier
@@ -245,11 +251,17 @@ public struct ExportSettings: Codable, Equatable {
         self.sidecarFormat = sidecarFormat
         self.normalizeLoudness = normalizeLoudness
         self.loudnessTargetLufs = loudnessTargetLufs
+        self.interpolationTargetFps = interpolationTargetFps
+        self.upscale = upscale
     }
 
     public func validate() throws {
         try preset.validate()
         _ = try bitrateTier.bitsPerSecond(width: preset.width, height: preset.height, frameRate: preset.frameRate)
+        if let targetFps = interpolationTargetFps {
+            try ExportInterpolationPlan.validate(targetFps: targetFps, sourceFps: preset.frameRate)
+        }
+        try upscale?.validate()
         guard outputURL.pathExtension.lowercased() == preset.container.fileExtension
             || mode == .audioOnly || mode == .subtitleOnly else {
             throw ExportError.invalidOutput("output extension must be .\(preset.container.fileExtension) for this preset")
@@ -432,6 +444,9 @@ public final class ExportViewModel: ObservableObject {
     @Published public var mode: ExportMode = .normal
     @Published public var includeChapters: Bool = true
     @Published public var includeSpherical: Bool = false
+    /// S8: dialog-held interpolation target (nil = off) and upscale option.
+    @Published public var interpolationTargetFps: Double? = nil
+    @Published public var upscale: ExportUpscaleOptions? = nil
     @Published public var progress: Double = 0
     @Published public var isExporting: Bool = false
     @Published public var errorMessage: String? = nil
@@ -443,7 +458,8 @@ public final class ExportViewModel: ObservableObject {
     public var settings: ExportSettings {
         ExportSettings(
             preset: preset, bitrateTier: bitrateTier, outputURL: outputURL,
-            mode: mode, includeChapters: includeChapters, includeSpherical: includeSpherical)
+            mode: mode, includeChapters: includeChapters, includeSpherical: includeSpherical,
+            interpolationTargetFps: interpolationTargetFps, upscale: upscale)
     }
 
     public func validate() -> String? {
@@ -1130,9 +1146,14 @@ public struct ExportReport: Equatable {
     public var chaptersWritten: Int
     public var sphericalWritten: Bool
     public var fileSizeBytes: Int
+    /// S8: how many emitted frames were genuine blends (§1.7-5); 0 when
+    /// interpolation was off.
+    public var interpolatedFrames: Int
+    /// S8: upscale factor applied (§1.7-6); nil when upscale was off.
+    public var upscaleScale: Double?
     public var warnings: [String]
 
-    public init(outputURL: URL, durationSeconds: Double, videoCodec: String, encoderUsed: EncoderKind, encoderNote: String, loudnessBeforeLufs: Double? = nil, loudnessAfterLufs: Double? = nil, appliedGainDb: Double? = nil, chaptersWritten: Int = 0, sphericalWritten: Bool = false, fileSizeBytes: Int = 0, warnings: [String] = []) {
+    public init(outputURL: URL, durationSeconds: Double, videoCodec: String, encoderUsed: EncoderKind, encoderNote: String, loudnessBeforeLufs: Double? = nil, loudnessAfterLufs: Double? = nil, appliedGainDb: Double? = nil, chaptersWritten: Int = 0, sphericalWritten: Bool = false, fileSizeBytes: Int = 0, warnings: [String] = [], interpolatedFrames: Int = 0, upscaleScale: Double? = nil) {
         self.outputURL = outputURL
         self.durationSeconds = durationSeconds
         self.videoCodec = videoCodec
@@ -1144,6 +1165,8 @@ public struct ExportReport: Equatable {
         self.chaptersWritten = chaptersWritten
         self.sphericalWritten = sphericalWritten
         self.fileSizeBytes = fileSizeBytes
+        self.interpolatedFrames = interpolatedFrames
+        self.upscaleScale = upscaleScale
         self.warnings = warnings
     }
 }
@@ -1251,6 +1274,11 @@ public enum Exporter {
         progress: @escaping (Double) -> Void = { _ in }
     ) async throws -> ExportReport {
         try settings.validate()
+        // S8 §1.7-6: refuse an AI upscale up front, before any encoder
+        // session or output file exists — never substitute Lanczos.
+        if settings.upscale?.mode == .ai {
+            throw AIAutomationError.upscaleModelNotAvailable
+        }
         let document = context.document
         let duration = document.durationSeconds
         guard duration > 0, !document.mainStoryline.isEmpty || !document.connectedClips.isEmpty else {
@@ -1286,7 +1314,15 @@ public enum Exporter {
             throw ExportError.exportFailed("could not create writer: \(error.localizedDescription)")
         }
         let fps = preset.frameRate
-        let bitrate = try settings.bitrateTier.bitsPerSecond(width: preset.width, height: preset.height, frameRate: fps)
+        // S8: effective output geometry — interpolation changes the
+        // frame rate, upscale changes the frame size; the writer is
+        // configured for the EFFECTIVE size/rate, not the preset's.
+        let outputFps = settings.interpolationTargetFps ?? fps
+        let outputSize = settings.upscale?.outputSize(forWidth: preset.width, height: preset.height)
+            ?? (width: preset.width, height: preset.height)
+        let outputWidth = outputSize.width
+        let outputHeight = outputSize.height
+        let bitrate = try settings.bitrateTier.bitsPerSecond(width: outputWidth, height: outputHeight, frameRate: outputFps)
 
         // --- Video input (skipped for audio-only) ---
         var videoInput: AVAssetWriterInput?
@@ -1294,8 +1330,8 @@ public enum Exporter {
         if settings.mode != .audioOnly {
             var videoSettings: [String: Any] = [
                 AVVideoCodecKey: effectiveCodec.avCodec,
-                AVVideoWidthKey: preset.width,
-                AVVideoHeightKey: preset.height,
+                AVVideoWidthKey: outputWidth,
+                AVVideoHeightKey: outputHeight,
             ]
             if effectiveCodec != .proRes {
                 var props: [String: Any] = [AVVideoAverageBitRateKey: bitrate]
@@ -1332,8 +1368,8 @@ public enum Exporter {
                     kCVPixelBufferPixelFormatTypeKey as String: preset.isHDR
                         ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
                         : kCVPixelFormatType_32BGRA,
-                    kCVPixelBufferWidthKey as String: preset.width,
-                    kCVPixelBufferHeightKey as String: preset.height,
+                    kCVPixelBufferWidthKey as String: outputWidth,
+                    kCVPixelBufferHeightKey as String: outputHeight,
                 ])
         }
 
@@ -1375,35 +1411,55 @@ public enum Exporter {
         writer.startSession(atSourceTime: .zero)
         log("writer started (\(preset.width)x\(preset.height) \(effectiveCodec.displayName))")
         let readyTimeout: Double = preset.width * preset.height > 8_000_000 ? 120 : 20
-        let totalFrames = max(1, Int((duration * fps).rounded()))
+        let totalFrames = max(1, Int((duration * outputFps).rounded()))
         let ciContext = CIContext(options: nil)
         do {
             if let videoInput, let adaptor {
                 for frameIndex in 0..<totalFrames {
                     try Task.checkCancellation()
-                    let time = Double(frameIndex) / fps
+                    let time = Double(frameIndex) / outputFps
                     try await waitUntilReady(videoInput, writer: writer, timeoutSeconds: readyTimeout, what: "video")
-                    let rendered = await TimelineRenderer.export(
-                        document: document, at: time,
-                        canvasSize: CGSize(width: preset.width, height: preset.height),
-                        mediaItems: context.mediaItems,
-                        proxyManager: context.proxyManager,
-                        cacheDir: context.cacheDir,
-                        preferMetal: context.preferMetal)
-                    var cgImage = rendered.image
+                    // S8 §1.7-5: with interpolation on, this output frame
+                    // is rendered from its two bracketing source frames
+                    // and blended; otherwise it is the plain shared-path
+                    // frame, exactly as before.
+                    var cgImage: CGImage?
+                    if let targetFps = settings.interpolationTargetFps {
+                        cgImage = await ExportFrameInterpolator.renderOutputFrame(
+                            document: document, at: time, sourceFps: fps, targetFps: targetFps,
+                            canvasSize: CGSize(width: preset.width, height: preset.height),
+                            mediaItems: context.mediaItems,
+                            proxyManager: context.proxyManager,
+                            cacheDir: context.cacheDir,
+                            preferMetal: context.preferMetal)
+                    } else {
+                        let rendered = await TimelineRenderer.export(
+                            document: document, at: time,
+                            canvasSize: CGSize(width: preset.width, height: preset.height),
+                            mediaItems: context.mediaItems,
+                            proxyManager: context.proxyManager,
+                            cacheDir: context.cacheDir,
+                            preferMetal: context.preferMetal)
+                        cgImage = rendered.image
+                    }
                     if let subtitles = document.subtitles, subtitles.mode == .burnIn,
                        let drawn = SubtitleBurnIn.draw(track: subtitles, at: time, onto: cgImage ?? blankImage(width: preset.width, height: preset.height)) {
                         cgImage = drawn
                     }
+                    // S8 §1.7-6: upscale last, after burn-in, so burned-in
+                    // text upscales too; the writer is already sized for it.
+                    if let upscale = settings.upscale, let source = cgImage {
+                        cgImage = try ExportUpscaler.upscaleFrame(source, options: upscale)
+                    }
                     guard let image = cgImage,
-                          let pixelBuffer = pixelBuffer(from: image, width: preset.width, height: preset.height, ciContext: ciContext, hdr10Bit: preset.isHDR) else {
+                          let pixelBuffer = pixelBuffer(from: image, width: outputWidth, height: outputHeight, ciContext: ciContext, hdr10Bit: preset.isHDR) else {
                         warnings.append("Frame \(frameIndex) could not be rendered; wrote a blank frame instead.")
-                        guard let blank = blankPixelBuffer(width: preset.width, height: preset.height, hdr10Bit: preset.isHDR) else { continue }
-                        let pts = CMTime(value: CMTimeValue(frameIndex), timescale: CMTimeScale(fps))
+                        guard let blank = blankPixelBuffer(width: outputWidth, height: outputHeight, hdr10Bit: preset.isHDR) else { continue }
+                        let pts = CMTime(value: CMTimeValue(frameIndex), timescale: CMTimeScale(outputFps))
                         adaptor.append(blank, withPresentationTime: pts)
                         continue
                     }
-                    let pts = CMTime(value: CMTimeValue(frameIndex), timescale: CMTimeScale(fps))
+                    let pts = CMTime(value: CMTimeValue(frameIndex), timescale: CMTimeScale(outputFps))
                     guard adaptor.append(pixelBuffer, withPresentationTime: pts) else {
                         throw ExportError.exportFailed("video frame \(frameIndex) append failed: \(writer.error?.localizedDescription ?? "unknown")")
                     }
@@ -1495,6 +1551,9 @@ public enum Exporter {
             chaptersWritten: chaptersWritten,
             sphericalWritten: sphericalWritten,
             fileSizeBytes: fileSize,
+            interpolatedFrames: settings.interpolationTargetFps == nil ? 0 : ExportInterpolationPlan(
+                durationSeconds: duration, sourceFps: fps, targetFps: outputFps).interpolatedFrameCount,
+            upscaleScale: settings.upscale?.scale,
             warnings: warnings)
     }
 
