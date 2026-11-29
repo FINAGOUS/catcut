@@ -250,9 +250,9 @@ final class S9CacheSpeedTests: XCTestCase {
         XCTAssertEqual(viewModel.previewRates(), [1.5, 0.75, 1.5, 0.75])
         viewModel.apply()
         XCTAssertNil(viewModel.lastError)
-        XCTAssertEqual(viewModel.lastAppliedOldDuration, 2.25, accuracy: 1e-9)
-        XCTAssertEqual(viewModel.lastAppliedNewDuration, 2.0, accuracy: 1e-9, "2.25 source seconds at alternating 1.5x/0.75x over 0.5 s beats takes 2.0 s")
-        XCTAssertEqual(viewModel.durationDelta, -0.25, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(viewModel.lastAppliedOldDuration), 2.25, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(viewModel.lastAppliedNewDuration), 2.0, accuracy: 1e-9, "2.25 source seconds at alternating 1.5x/0.75x over 0.5 s beats takes 2.0 s")
+        XCTAssertEqual(try XCTUnwrap(viewModel.durationDelta), -0.25, accuracy: 1e-9)
         XCTAssertEqual(viewModel.lastAppliedClipName, "Beat")
         XCTAssertEqual(viewModel.document.mainStoryline[0].durationSeconds, 2.0, accuracy: 1e-9)
         XCTAssertEqual(viewModel.document.mainStoryline[0].inSeconds, 0, accuracy: 1e-9, "source window is unchanged")
@@ -278,8 +278,8 @@ final class S9CacheSpeedTests: XCTestCase {
         XCTAssertEqual(viewModel.previewRates(count: 3), [1.5, 1.0, 0.75])
         viewModel.apply()
         XCTAssertNil(viewModel.lastError)
-        XCTAssertEqual(viewModel.lastAppliedNewDuration, 1.5, accuracy: 1e-9)
-        XCTAssertEqual(viewModel.durationDelta, -0.125, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(viewModel.lastAppliedNewDuration), 1.5, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(viewModel.durationDelta), -0.125, accuracy: 1e-9)
     }
 
     @MainActor
