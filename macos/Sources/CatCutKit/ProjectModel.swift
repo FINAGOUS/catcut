@@ -136,6 +136,24 @@ public struct MediaItem: Codable, Equatable {
     public var waveformCached: Bool = false
     /// Original path when this item came from a transcode.
     public var transcodedFrom: String? = nil
+    // S8 media-library fields (all optional/defaulted; v1 format unchanged).
+    /// Bin (folder) this item belongs to, nil = library root.
+    public var binID: UUID? = nil
+    /// Normalized keywords (lowercased, trimmed, deduplicated).
+    public var keywords: [String] = []
+    /// Star rating, 0...5.
+    public var rating: Int = 0
+    public var isFavorite: Bool = false
+    /// Metadata panel fields: scene / take / free-text notes.
+    public var scene: String? = nil
+    public var take: String? = nil
+    public var notes: String? = nil
+    /// Absolute path of the generated optimized-media file, if any.
+    public var optimizedMediaPath: String? = nil
+    /// Optimized-media kind display name ("ProRes Proxy" / "ProRes 422").
+    public var optimizedMediaKind: String? = nil
+    /// OptimizedMediaStatus.rawValue ("notStarted" / "generating" / "ready" / "failed" / "unavailable").
+    public var optimizedMediaStatusRaw: String = "notStarted"
 
     public init() {}
 
@@ -160,6 +178,16 @@ public struct MediaItem: Codable, Equatable {
         thumbnailCached = c.decodeOrDefault(Bool.self, forKey: .thumbnailCached, default: false)
         waveformCached = c.decodeOrDefault(Bool.self, forKey: .waveformCached, default: false)
         transcodedFrom = try c.decodeIfPresent(String.self, forKey: .transcodedFrom)
+        binID = try c.decodeIfPresent(UUID.self, forKey: .binID)
+        keywords = c.decodeOrDefault([String].self, forKey: .keywords, default: [])
+        rating = c.decodeOrDefault(Int.self, forKey: .rating, default: 0)
+        isFavorite = c.decodeOrDefault(Bool.self, forKey: .isFavorite, default: false)
+        scene = try c.decodeIfPresent(String.self, forKey: .scene)
+        take = try c.decodeIfPresent(String.self, forKey: .take)
+        notes = try c.decodeIfPresent(String.self, forKey: .notes)
+        optimizedMediaPath = try c.decodeIfPresent(String.self, forKey: .optimizedMediaPath)
+        optimizedMediaKind = try c.decodeIfPresent(String.self, forKey: .optimizedMediaKind)
+        optimizedMediaStatusRaw = c.decodeOrDefault(String.self, forKey: .optimizedMediaStatusRaw, default: "notStarted")
     }
 
     /// Resolves `path` against the project directory for relative paths.
@@ -404,6 +432,8 @@ public final class ProjectStore {
         "frameRate", "codec", "fileSize", "fileHash", "embedded",
         "probeWarnings", "proxyTier", "proxyPath", "proxyStatusRaw",
         "thumbnailCached", "waveformCached", "transcodedFrom",
+        "binID", "keywords", "rating", "isFavorite", "scene", "take", "notes",
+        "optimizedMediaPath", "optimizedMediaKind", "optimizedMediaStatusRaw",
     ]
 
     public init() {}
