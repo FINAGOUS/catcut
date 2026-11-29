@@ -793,9 +793,12 @@ public enum MP4BoxEditor {
         trackID: UInt32, movieDuration: UInt32, movieTimescale: UInt32,
         durations: [UInt32], sampleSizes: [Int], chunkOffset: UInt32
     ) -> Data {
-        // tkhd (v0, flags enabled|in_movie|in_preview).
+        // tkhd (v0). Flags 0: a chapter track is metadata, not
+        // displayed media — 0x7 (enabled|in_movie|in_preview) makes
+        // AVFoundation treat it as a subtitle track and it does not
+        // surface via loadChapterMetadataGroups (run 46234875312: 0 groups).
         var tkhdPayload = Data()
-        tkhdPayload.append(be32(0x00000007))
+        tkhdPayload.append(be32(0x00000000))
         tkhdPayload.append(be32(0)); tkhdPayload.append(be32(0))
         tkhdPayload.append(be32(trackID))
         tkhdPayload.append(be32(0))
