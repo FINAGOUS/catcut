@@ -370,6 +370,7 @@ public struct TimelinePanelView: View {
                 Button("Ripple Delete") { timeline.rippleDeleteSelected() }
                     .buttonStyle(.bordered).controlSize(.small)
                     .disabled(timeline.selectedClipID == nil)
+                    .help("Ripple delete the selected clip. Hold ⌥ (Option) while deleting to break the audio link for this delete only — the linked audio clip stays put.")
                 Button("Q Trim") { timeline.trimStartSelectedToPlayhead() }
                     .buttonStyle(.bordered).controlSize(.small)
                     .disabled(timeline.selectedClipID == nil)
@@ -381,18 +382,22 @@ public struct TimelinePanelView: View {
                 Toggle("Keyframes", isOn: $timeline.showKeyframeLane)
                     .toggleStyle(.checkbox).controlSize(.small)
                 Spacer()
+                Text("Render: blue = done, yellow = pending")
+                    .font(.caption2).foregroundStyle(.secondary)
                 Text("Duration \(String(format: "%.1f", timeline.document.durationSeconds))s")
                     .font(.caption).foregroundStyle(.secondary).monospacedDigit()
                 Slider(value: $timeline.pixelsPerSecond, in: 10...120)
                     .frame(width: 100)
                     .help("Timeline zoom (pixels per second)")
             }
+            BackgroundExportStatusView(manager: docking.backgroundExports)
             if let error = timeline.lastError {
                 Text(error).font(.caption).foregroundStyle(.red).lineLimit(1)
             }
             ScrollView(.horizontal, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 0) {
                     ruler
+                    renderStateStrip
                     ForEach(Array(timeline.document.tracks.enumerated()), id: \.element.id) { index, track in
                         lane(for: track, index: index)
                     }
@@ -405,6 +410,31 @@ public struct TimelinePanelView: View {
             Spacer()
         }
         .padding(12)
+        .onAppear { timeline.startAltKeyMonitor() }
+    }
+
+    // MARK: Render state strip (S7, plan §1.2: yellow→blue line)
+
+    /// A 4 pt strip under the ruler: yellow = not yet rendered, blue =
+    /// rendered. Ranges turn blue when exported or evaluated.
+    private var renderStateStrip: some View {
+        let duration = timeline.document.durationSeconds
+        let segments = timeline.renderState.segments(upTo: duration)
+        return HStack(spacing: 0) {
+            Color.clear.frame(width: 120)
+            ZStack(alignment: .leading) {
+                Rectangle().fill(Color.yellow.opacity(0.35))
+                ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
+                    if segment.rendered {
+                        Rectangle().fill(Color.blue)
+                            .frame(width: max(0, (segment.range.upperBound - segment.range.lowerBound) * timeline.pixelsPerSecond))
+                            .offset(x: timeline.x(for: segment.range.lowerBound))
+                    }
+                }
+            }
+            .frame(height: 4)
+        }
+        .help("Render state: blue = rendered, yellow = not yet rendered. Ranges turn blue when exported or evaluated.")
     }
 
     // MARK: Ruler + playhead
@@ -597,11 +627,50 @@ public struct TimelinePanelView: View {
     }
 }
 
+// MARK: - Background export status (S7)
+
+/// Running/completed background export jobs, shown in the timeline
+/// header. The export itself runs in a detached Task, so the user
+/// keeps editing while it progresses; Cancel stops the job.
+private struct BackgroundExportStatusView: View {
+    @ObservedObject var manager: BackgroundExportManager
+
+    var body: some View {
+        let active = manager.jobs.filter { $0.isActive }
+        if !active.isEmpty {
+            ForEach(active) { job in
+                HStack(spacing: 6) {
+                    Text("Exporting \(job.settings.preset.name)… \(Int(job.progress * 100))%")
+                        .font(.caption).foregroundStyle(.secondary)
+                    ProgressView(value: job.progress)
+                        .frame(width: 120)
+                    Button("Cancel") { manager.cancel(id: job.id) }
+                        .buttonStyle(.borderless).controlSize(.small)
+                }
+            }
+        } else if let last = manager.jobs.last {
+            switch last.state {
+            case .done(let report):
+                Text("Export done: \(report.videoCodec) · \(report.encoderNote)")
+                    .font(.caption).foregroundStyle(.secondary)
+            case .failed(let message):
+                Text("Export failed: \(message)").font(.caption).foregroundStyle(.red)
+            case .cancelled:
+                Text("Export cancelled.").font(.caption).foregroundStyle(.secondary)
+            case .pending, .running:
+                EmptyView()
+            }
+        }
+    }
+}
+
 // MARK: - Main window: the four zones, docked panels only
 
 public struct ContentView: View {
     @EnvironmentObject var docking: DockingManager
     @StateObject private var timeline = TimelineViewModel()
+    @StateObject private var exportModel = ExportViewModel()
+    @State private var showExport = false
     /// S3: the right-hand column tabs between Inspector, Color,
     /// Mask & Keying and Camera. Each tab is its own dockable panel
     /// (float/dock per panel still works from the Panels menu).
@@ -641,7 +710,16 @@ public struct ContentView: View {
             }
         }
         .onAppear { docking.timeline = timeline }
+        .sheet(isPresented: $showExport) {
+            ExportDialogView(
+                model: exportModel,
+                onExport: { startBackgroundExport(); showExport = false },
+                onCancel: { showExport = false })
+        }
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Export…") { showExport = true }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Menu("Workspace") {
                     ForEach(WorkspacePreset.allCases, id: \.self) { preset in
@@ -657,6 +735,26 @@ public struct ContentView: View {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /// S7: starts the export in the background and returns at once —
+    /// the dialog closes and the user keeps editing. The document is a
+    /// value type, so edits made during the export cannot corrupt the
+    /// running job. On success the timeline's render state turns blue.
+    private func startBackgroundExport() {
+        guard let library = docking.mediaLibrary else { return }
+        let mediaItems = Dictionary(uniqueKeysWithValues: library.items.map { ($0.id, $0) })
+        let context = Exporter.Context(
+            document: timeline.document,
+            mediaItems: mediaItems,
+            proxyManager: library.proxyManager,
+            cacheDir: library.cacheDirectory)
+        let settings = exportModel.settings
+        docking.backgroundExports.start(settings: settings, context: context) { result in
+            if case .success = result {
+                timeline.markExported()
             }
         }
     }
