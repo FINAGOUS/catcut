@@ -47,9 +47,29 @@ jobs:
         timeout-minutes: 5
         run: swift test --package-path macos --filter 'MediaPipelineTests.testDecodeFirstFrame' 2>&1 | tee -a macos-test.log
 
-      - name: Test probe and import
+      - name: Test import corrupt file
         timeout-minutes: 5
-        run: swift test --package-path macos --filter 'MediaPipelineTests.testProbe|MediaPipelineTests.testImport' 2>&1 | tee -a macos-test.log
+        run: swift test --package-path macos --filter 'MediaPipelineTests.testImportCorruptFile' 2>&1 | tee -a macos-test.log
+
+      - name: Test import missing and failure strings
+        timeout-minutes: 5
+        run: swift test --package-path macos --filter 'MediaPipelineTests.testImportMissingFile|MediaPipelineTests.testImportFailureStrings' 2>&1 | tee -a macos-test.log
+
+      - name: Test probe audio-only
+        timeout-minutes: 5
+        run: swift test --package-path macos --filter 'MediaPipelineTests.testProbeAudioOnlyFile' 2>&1 | tee -a macos-test.log
+
+      - name: Test probe H264
+        timeout-minutes: 5
+        run: swift test --package-path macos --filter 'MediaPipelineTests.testProbeH264' 2>&1 | tee -a macos-test.log
+
+      - name: Test probe HEVC 10-bit
+        timeout-minutes: 5
+        run: swift test --package-path macos --filter 'MediaPipelineTests.testProbeHEVC10Bit' 2>&1 | tee -a macos-test.log
+
+      - name: Test probe ProRes
+        timeout-minutes: 5
+        run: swift test --package-path macos --filter 'MediaPipelineTests.testProbeProRes' 2>&1 | tee -a macos-test.log
 
       - name: Test proxy
         timeout-minutes: 6
