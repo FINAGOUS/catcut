@@ -12,6 +12,8 @@ public enum PanelID: String, Codable, CaseIterable, Hashable, Identifiable {
     case mixer, audioEffects, subtitles
     /// S5 panel: recording. Same tab column.
     case recording
+    /// S6 panel: AI automation. Same tab column.
+    case automation
 
     public var id: String { rawValue }
 
@@ -28,6 +30,7 @@ public enum PanelID: String, Codable, CaseIterable, Hashable, Identifiable {
         case .audioEffects: return "Audio Effects"
         case .subtitles: return "Subtitles"
         case .recording: return "Recording"
+        case .automation: return "AI Automation"
         }
     }
 }
@@ -99,6 +102,7 @@ public struct WorkspaceState: Codable, Equatable {
                 .audioEffects: PanelState(docked: true, frame: CodableRect(x: 0, y: 0, width: 320, height: 600)),
                 .subtitles: PanelState(docked: true, frame: CodableRect(x: 0, y: 0, width: 320, height: 600)),
                 .recording: PanelState(docked: true, frame: CodableRect(x: 0, y: 0, width: 320, height: 600)),
+                .automation: PanelState(docked: true, frame: CodableRect(x: 0, y: 0, width: 320, height: 600)),
             ],
             activePreset: "edit",
             mainWindowFrame: nil,
@@ -315,6 +319,7 @@ public final class DockingManager: NSObject, ObservableObject, NSWindowDelegate 
         case .audioEffects: return AnyView(AudioEffectsPanelView())
         case .subtitles: return AnyView(SubtitlePanelView())
         case .recording: return AnyView(RecordingPanelView())
+        case .automation: return AnyView(AIAutomationPanelView())
         }
     }
 
