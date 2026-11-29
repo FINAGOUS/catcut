@@ -214,13 +214,17 @@ public final class ProxyManager {
         }
 
         let asset = AVAsset(url: sourceURL)
-        guard let session = AVAssetExportSession(
-            asset: asset, presetName: tier.exportPreset, outputFileType: .mp4) else {
+        // Note: this SDK has no AVAssetExportSession(asset:presetName:outputFileType:)
+        // initializer; use the failable 2-argument init and set outputFileType.
+        guard let session = AVAssetExportSession(asset: asset, presetName: tier.exportPreset) else {
             setStatus(.failed(reason: "Could not create export session"), for: item.id)
             throw ProxyError.generationFailed(reason: "Could not create export session for preset \(tier.exportPreset)")
         }
         session.outputURL = dest
-        let exportTask = Task { try await session.export() }
+        session.outputFileType = .mp4
+        // Classic completion-handler export; the polling loop below watches
+        // session.status (thread-safe) for completion / failure / cancel.
+        session.exportAsynchronously {}
         do {
             var done = false
             while !done {
@@ -238,7 +242,6 @@ public final class ProxyManager {
                     try await Task.sleep(nanoseconds: 100_000_000)
                 }
             }
-            try await exportTask.value
             progress(1.0)
             setStatus(.ready, for: item.id)
         } catch is CancellationError {
