@@ -602,6 +602,10 @@ public struct TimelinePanelView: View {
 public struct ContentView: View {
     @EnvironmentObject var docking: DockingManager
     @StateObject private var timeline = TimelineViewModel()
+    /// S3: the right-hand column tabs between Inspector, Color,
+    /// Mask & Keying and Camera. Each tab is its own dockable panel
+    /// (float/dock per panel still works from the Panels menu).
+    @State private var rightTab: PanelID = .inspector
 
     public init() {}
 
@@ -625,11 +629,8 @@ public struct ContentView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                if docking.isDocked(.inspector) {
-                    Divider()
-                    InspectorPanelView()
-                        .frame(width: 300)
-                }
+                Divider()
+                rightColumn
             }
             if docking.isDocked(.timeline) {
                 Divider()
@@ -656,5 +657,36 @@ public struct ContentView: View {
                 }
             }
         }
+    }
+
+    /// S3 right-hand column: tabbed Inspector / Color / Mask & Keying /
+    /// Camera. A tab whose panel is floating shows a dock hint instead.
+    private var rightColumn: some View {
+        VStack(spacing: 0) {
+            Picker("Panel", selection: $rightTab) {
+                ForEach([PanelID.inspector, .color, .maskKeying, .camera], id: \.self) { panel in
+                    Text(panel.title).tag(panel)
+                }
+            }
+            .pickerStyle(.segmented)
+            .padding(6)
+            if docking.isDocked(rightTab) {
+                switch rightTab {
+                case .inspector: InspectorPanelView()
+                case .color: ColorPanelView()
+                case .maskKeying: MaskKeyingPanelView()
+                case .camera: CameraPanelView()
+                default: InspectorPanelView()
+                }
+            } else {
+                VStack(spacing: 8) {
+                    Text("\(rightTab.title) is floating in its own window.")
+                        .foregroundStyle(.secondary)
+                    Button("Dock \(rightTab.title)") { docking.dock(rightTab) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(width: 320)
     }
 }
