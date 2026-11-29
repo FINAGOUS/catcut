@@ -1,4 +1,4 @@
-# CatCut macOS — native rewrite (S3 color & picture)
+# CatCut macOS — native rewrite (S4 audio, subtitles & export)
 
 Swift + SwiftUI/AppKit + AVFoundation + VideoToolbox + Metal + Core Audio.
 Zero third-party dependencies. macOS 14+, arm64. No decompiling, no copied
@@ -53,8 +53,8 @@ Dual-screen preset (user's spec): preview on the big screen, timeline on the
 long bottom screen, media library + inspector docked in the main window on
 that second screen above the timeline. With only one screen it degrades to
 the Edit layout and records `dualScreenDegraded: true` instead of stacking
-floating windows on top of each other. (The dedicated Audio panel arrives in S4; the Color, Mask &
-Keying and Camera panels arrived in S3.)
+floating windows on top of each other. (The Mixer, Audio Effects and Subtitles panels arrived in S4;
+the Color, Mask & Keying and Camera panels arrived in S3.)
 
 ## What is done / what is next
 
@@ -63,7 +63,19 @@ done: Metal colour pipeline (wheels/curves/HSL/LUT/scopes/HDR/colour
 management/node grading), beauty + chroma/portrait keying, masks &
 canvas, DogSC camera semantics (auto-zoom/screen 3D/cursor track),
 stabilisation/denoise/360° basics, and three one-click presets.
-Still to come: S4 audio/subtitles/export, S5 recording, S6 AI,
+S4 audio/subtitles/export is done: Roles mixing + mixer panel,
+−16 LUFS normalization, denoise in the export chain, ducking, EQ /
+compressor / audio-type presets / repair / voice change, vocal
+separation v1 (centre-channel cancellation — NOT AI), beat detection
++ beat-cutting + Remix + alignment, in-timeline voiceover recording,
+TTS voiceover (AVSpeechSynthesizer), 5.1/7.1 bus + stem export,
+SRT/VTT/ASS sidecar + burn-in + dual subtitles, text-based cutting,
+export presets (Douyin / Channels / Bilibili / 1080p / 4K / 8K,
+H.264/H.265/ProRes, four bitrate tiers), export dialog, batch queue,
+custom presets (JSON), pseudo-HDR preset, MP4 chapter muxing and
+Spherical V2 injection that survives muxing. Auto-subtitle is a hook
+only (honest error — no transcriber model is bundled); de-reverb v1
+is not done (throws, by design). Still to come: S5 recording, S6 AI,
 S7 final regression.
 
 ## CI
