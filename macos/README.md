@@ -1,4 +1,4 @@
-# CatCut macOS — native rewrite (S0 scaffold)
+# CatCut macOS — native rewrite (S3 color & picture)
 
 Swift + SwiftUI/AppKit + AVFoundation + VideoToolbox + Metal + Core Audio.
 Zero third-party dependencies. macOS 14+, arm64. No decompiling, no copied
@@ -53,16 +53,18 @@ Dual-screen preset (user's spec): preview on the big screen, timeline on the
 long bottom screen, media library + inspector docked in the main window on
 that second screen above the timeline. With only one screen it degrades to
 the Edit layout and records `dualScreenDegraded: true` instead of stacking
-floating windows on top of each other. (The dedicated Audio panel arrives
-in S4; until then the Inspector stands in for color/audio.)
+floating windows on top of each other. (The dedicated Audio panel arrives in S4; the Color, Mask &
+Keying and Camera panels arrived in S3.)
 
-## What S0 does NOT do (later stages)
+## What is done / what is next
 
-S1 media pipeline (AVFoundation import/probe, VideoToolbox, proxy),
-S2 timeline, S3 color/picture (Metal), S4 audio/subtitles/export,
-S5 recording, S6 AI, S7 final regression. Panel content in this scaffold
-is placeholder text; docking/floating/multi-screen, the project model,
-and the CI/DMG pipeline are real.
+S0 scaffold, S1 media pipeline, S2 timeline, and S3 color & picture are
+done: Metal colour pipeline (wheels/curves/HSL/LUT/scopes/HDR/colour
+management/node grading), beauty + chroma/portrait keying, masks &
+canvas, DogSC camera semantics (auto-zoom/screen 3D/cursor track),
+stabilisation/denoise/360° basics, and three one-click presets.
+Still to come: S4 audio/subtitles/export, S5 recording, S6 AI,
+S7 final regression.
 
 ## CI
 
