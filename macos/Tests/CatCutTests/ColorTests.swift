@@ -828,7 +828,9 @@ final class ColorTests: XCTestCase {
         // colours (red renders with G~38), so luma reads ~0.32, not the
         // textbook 0.2126 — assert dominance, not purity (S2 precedent).
         XCTAssertGreaterThan(s.meanR, 0.9, "rendered frame is red-dominant")
-        XCTAssertEqual(s.dominantHueDegrees ?? -1, 0, accuracy: 5)
+        // Device shift puts G~38 on pure red, which reads as hue
+        // 60*38/255 = 8.94 deg, not 0 — allow the shift, not purity.
+        XCTAssertEqual(s.dominantHueDegrees ?? -1, 0, accuracy: 12)
         XCTAssertGreaterThan(s.meanLuma, 0.15)
     }
 
