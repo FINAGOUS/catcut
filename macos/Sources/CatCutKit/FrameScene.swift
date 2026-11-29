@@ -61,6 +61,11 @@ public struct SceneLayer: Equatable {
     public var camera: CameraLayerState?
     /// True when this layer came from inside a compound clip.
     public var fromCompound: Bool
+    /// S7: per-frame source crop (normalized source coords, top-left
+    /// origin) from a registered reframe plan. Nil = show the whole frame.
+    public var cropRect: CGRect? = nil
+    /// S7: clone composite for this layer (nil = normal single lane).
+    public var clone: CloneComposite? = nil
 
     public static func == (lhs: SceneLayer, rhs: SceneLayer) -> Bool {
         lhs.clipId == rhs.clipId
@@ -76,6 +81,26 @@ public struct SceneLayer: Equatable {
             && lhs.color == rhs.color
             && lhs.camera == rhs.camera
             && lhs.fromCompound == rhs.fromCompound
+            && lhs.cropRect == rhs.cropRect
+            && lhs.clone == rhs.clone
+    }
+}
+
+/// S7: Morph Cut interpolation for one frame: blend between the
+/// last frame before the cut (`beforeSourceTime`) and the first frame
+/// after the morph window (`afterSourceTime`), at `alpha` (0 = fully
+/// before, 1 = fully after).
+public struct MorphTransition: Equatable {
+    public var mediaId: UUID
+    public var beforeSourceTime: Double
+    public var afterSourceTime: Double
+    public var alpha: Double
+
+    public init(mediaId: UUID, beforeSourceTime: Double, afterSourceTime: Double, alpha: Double) {
+        self.mediaId = mediaId
+        self.beforeSourceTime = beforeSourceTime
+        self.afterSourceTime = afterSourceTime
+        self.alpha = alpha
     }
 }
 
@@ -103,6 +128,8 @@ public struct FrameScene: Equatable {
     /// Compound child scenes, keyed by compound clip id. Child layers are
     /// already transformed into the parent clip's frame rect.
     public var compoundScenes: [UUID: FrameScene]
+    /// S7: Morph Cut interpolation active at this frame (nil = no morph).
+    public var morph: MorphTransition? = nil
 
     public static func == (lhs: FrameScene, rhs: FrameScene) -> Bool {
         lhs.timeSeconds == rhs.timeSeconds
@@ -113,6 +140,7 @@ public struct FrameScene: Equatable {
             && lhs.audioLayers == rhs.audioLayers
             && lhs.activeAdjustments == rhs.activeAdjustments
             && lhs.compoundScenes == rhs.compoundScenes
+            && lhs.morph == rhs.morph
     }
 }
 
@@ -190,6 +218,16 @@ public enum FrameEvaluator {
                 compoundScenes[layer.clipId] = childScene
             }
         }
+        // S7: Morph Cut interpolation active inside the morph window.
+        var morph: MorphTransition? = nil
+        if let plan = document.aiEffects?.morphCut,
+           t >= plan.boundarySeconds, t < plan.boundarySeconds + plan.durationSeconds {
+            morph = MorphTransition(
+                mediaId: plan.mediaId,
+                beforeSourceTime: plan.beforeSourceTime,
+                afterSourceTime: plan.afterSourceTime,
+                alpha: (t - plan.boundarySeconds) / plan.durationSeconds)
+        }
         return FrameScene(
             timeSeconds: t,
             canvasWidth: document.canvasWidth,
@@ -198,7 +236,8 @@ public enum FrameEvaluator {
             layers: layers,
             audioLayers: audioLayers,
             activeAdjustments: activeAdjustments,
-            compoundScenes: compoundScenes)
+            compoundScenes: compoundScenes,
+            morph: morph)
     }
 
     private static func findClip(id: UUID, in document: TimelineDocument) -> S2Clip? {
@@ -241,6 +280,29 @@ public enum FrameEvaluator {
         }
         let rotation = clip.keyframeValue(.rotation, at: t)
         var opacity = clip.keyframeValue(.opacity, at: t)
+
+        // S7: AI effects registered on the document, applied here so
+        // preview and export (same evaluator, same scene) agree.
+        var cropRect: CGRect? = nil
+        if let plan = document.aiEffects?.reframe, plan.clipId == clip.id,
+           let window = plan.window(at: local) {
+            cropRect = CGRect(x: window.x, y: window.y, width: window.width, height: window.height)
+        }
+        if let plan = document.aiEffects?.stickerFollow, plan.clipId == clip.id,
+           let centre = plan.centre(at: local) {
+            // Move the layer so its centre follows the tracked point,
+            // keeping its size. Lost frames return nil and leave the
+            // layer where it was.
+            rect = CGRect(
+                x: centre.x - rect.width / 2, y: centre.y - rect.height / 2,
+                width: rect.width, height: rect.height)
+        }
+        var clone: CloneComposite? = nil
+        if let group = document.aiEffects?.clone, group.clipId == clip.id {
+            clone = CloneComposite(
+                laneCount: group.laneCount, offsets: group.offsets,
+                baseSourceTime: sourceTime)
+        }
 
         var transitionState: SceneTransitionState? = nil
         // Transition into this clip: the window is the first `duration`
@@ -286,7 +348,9 @@ public enum FrameEvaluator {
             adjustment: nil,
             color: clip.color,
             camera: cameraState,
-            fromCompound: fromCompound)
+            fromCompound: fromCompound,
+            cropRect: cropRect,
+            clone: clone)
     }
 
     /// Compound clip: the child timeline is evaluated at the child-local
