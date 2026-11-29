@@ -739,8 +739,21 @@ final class AudioSubtitleExportTests: XCTestCase {
         XCTAssertEqual(chapters[1].endSeconds, 2.0, accuracy: 0.05)
         // AVFoundation must see the same chapters (the ffprobe-equivalent read-back).
         let asset = AVAsset(url: url)
-        let groups = try await asset.loadChapterMetadataGroups(withTitleLocale: Locale(identifier: "en-US"), containingItemsWithCommonKeys: [])
-        XCTAssertEqual(groups.count, 2, "AVFoundation must surface both muxed chapters")
+        // Diagnostic: does AVFoundation see the text track at all?
+        let tracks = try await asset.load(.tracks)
+        var trackInfo: [String] = []
+        for track in tracks {
+            let type = try await track.load(.mediaType)
+            let enabled = try await track.load(.isEnabled)
+            trackInfo.append("\(type.rawValue):enabled=\(enabled)")
+        }
+        print("CHAPTER TEST TRACKS: \(trackInfo)")
+        // The track language is "und": try that locale as well as en-US.
+        let groupsUnd = try await asset.loadChapterMetadataGroups(withTitleLocale: Locale(identifier: "und"), containingItemsWithCommonKeys: [])
+        let groupsEn = try await asset.loadChapterMetadataGroups(withTitleLocale: Locale(identifier: "en-US"), containingItemsWithCommonKeys: [])
+        print("CHAPTER GROUPS und=\(groupsUnd.count) en=\(groupsEn.count)")
+        let groups = groupsUnd.count == 2 ? groupsUnd : groupsEn
+        XCTAssertEqual(groups.count, 2, "AVFoundation must surface both muxed chapters (und=\(groupsUnd.count) en=\(groupsEn.count))")
         var titles: [String] = []
         for group in groups {
             for item in group.items where item.commonKey == AVMetadataKey.commonKeyTitle {
