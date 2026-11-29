@@ -5,6 +5,9 @@ import SwiftUI
 
 public enum PanelID: String, Codable, CaseIterable, Hashable, Identifiable {
     case mediaLibrary, preview, inspector, timeline
+    /// S3 panels: colour, mask & keying, camera. They dock in the
+    /// inspector column as tabs (see ContentView) and can float.
+    case color, maskKeying, camera
 
     public var id: String { rawValue }
 
@@ -14,6 +17,9 @@ public enum PanelID: String, Codable, CaseIterable, Hashable, Identifiable {
         case .preview: return "Preview"
         case .inspector: return "Inspector"
         case .timeline: return "Timeline"
+        case .color: return "Color"
+        case .maskKeying: return "Mask & Keying"
+        case .camera: return "Camera"
         }
     }
 }
@@ -78,6 +84,9 @@ public struct WorkspaceState: Codable, Equatable {
                 .preview: PanelState(docked: true, frame: CodableRect(x: 0, y: 0, width: 960, height: 540)),
                 .inspector: PanelState(docked: true, frame: CodableRect(x: 0, y: 0, width: 300, height: 600)),
                 .timeline: PanelState(docked: true, frame: CodableRect(x: 0, y: 0, width: 1280, height: 240)),
+                .color: PanelState(docked: true, frame: CodableRect(x: 0, y: 0, width: 320, height: 600)),
+                .maskKeying: PanelState(docked: true, frame: CodableRect(x: 0, y: 0, width: 320, height: 600)),
+                .camera: PanelState(docked: true, frame: CodableRect(x: 0, y: 0, width: 320, height: 600)),
             ],
             activePreset: "edit",
             mainWindowFrame: nil,
@@ -283,6 +292,9 @@ public final class DockingManager: NSObject, ObservableObject, NSWindowDelegate 
         case .preview: return AnyView(PreviewPanelView())
         case .inspector: return AnyView(InspectorPanelView())
         case .timeline: return AnyView(TimelinePanelView())
+        case .color: return AnyView(ColorPanelView())
+        case .maskKeying: return AnyView(MaskKeyingPanelView())
+        case .camera: return AnyView(CameraPanelView())
         }
     }
 
