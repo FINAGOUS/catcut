@@ -21,7 +21,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@11d5940a326750d058438a47c6d3d386a5af676262 # v4
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
 
