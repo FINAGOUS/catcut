@@ -901,8 +901,11 @@ final class AudioSubtitleExportTests: XCTestCase {
         let chapters = try MP4BoxEditor.readChapters(url: outURL)
         XCTAssertEqual(chapters.map { $0.title }, ["Intro", "Main"])
         let asset = AVAsset(url: outURL)
-        let groups = try await asset.loadChapterMetadataGroups(withTitleLocale: Locale(identifier: "en-US"), containingItemsWithCommonKeys: [])
-        XCTAssertEqual(groups.count, 2, "exported chapters must be visible to AVFoundation")
+        // Chapter track language is "und": accept either locale.
+        let groupsUnd = try await asset.loadChapterMetadataGroups(withTitleLocale: Locale(identifier: "und"), containingItemsWithCommonKeys: [])
+        let groupsEn = try await asset.loadChapterMetadataGroups(withTitleLocale: Locale(identifier: "en-US"), containingItemsWithCommonKeys: [])
+        let groups = groupsUnd.count == 2 ? groupsUnd : groupsEn
+        XCTAssertEqual(groups.count, 2, "exported chapters must be visible to AVFoundation (und=\(groupsUnd.count) en=\(groupsEn.count))")
     }
 
     func testExportSphericalFromEquirectTimeline() async throws {
