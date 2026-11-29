@@ -52,25 +52,42 @@ public final class SnapshotFrameSource: FrameSourceProvider {
 public enum SharedRenderPath {
 
     /// Renders one evaluated scene. Tries Metal, falls back to software.
+    /// S3: adjustment layers (brightness/contrast/saturation) and the
+    /// cursor overlay are applied ONCE here, after compositing, so both
+    /// paths produce the same pixels. Per-layer S3 work (grade/keying/
+    /// mask/beauty/3D) runs in the shared S3LayerPrepass inside each
+    /// compositor, before the layer is drawn.
     public static func render(
         scene: FrameScene,
         canvasSize: CGSize,
         frameSource: FrameSourceProvider,
-        preferMetal: Bool = true
+        preferMetal: Bool = true,
+        cursor: CursorOverlay? = nil
     ) -> RenderedFrame {
         var errors: [String] = []
+        var image: CGImage?
+        var path: RenderPath
         if preferMetal, let metal = MetalTimelineRenderer() {
             do {
-                let image = try metal.render(scene: scene, canvasSize: canvasSize, frameSource: frameSource)
-                return RenderedFrame(image: image, pathUsed: .metal, errors: errors)
+                image = try metal.render(scene: scene, canvasSize: canvasSize, frameSource: frameSource)
+                path = .metal
             } catch {
                 errors.append("Metal render failed (\(error.localizedDescription)); fell back to software compositing.")
+                image = SoftwareTimelineRenderer.render(scene: scene, canvasSize: canvasSize, frameSource: frameSource)
+                path = .softwareCoreGraphics
             }
         } else if preferMetal {
             errors.append("No Metal device available; using software compositing.")
+            image = SoftwareTimelineRenderer.render(scene: scene, canvasSize: canvasSize, frameSource: frameSource)
+            path = .softwareCoreGraphics
+        } else {
+            image = SoftwareTimelineRenderer.render(scene: scene, canvasSize: canvasSize, frameSource: frameSource)
+            path = .softwareCoreGraphics
         }
-        let image = SoftwareTimelineRenderer.render(scene: scene, canvasSize: canvasSize, frameSource: frameSource)
-        return RenderedFrame(image: image, pathUsed: .softwareCoreGraphics, errors: errors)
+        image = ColorPostProcess.process(
+            image: image, adjustments: scene.activeAdjustments,
+            cursor: cursor, canvasSize: canvasSize)
+        return RenderedFrame(image: image, pathUsed: path, errors: errors)
     }
 }
 
@@ -109,7 +126,8 @@ public enum SoftwareTimelineRenderer {
         for layer in scene.layers where layer.visible {
             drawLayer(layer, scene: scene, in: context, canvasSize: canvasSize, frameSource: frameSource)
         }
-        applyAdjustments(scene.activeAdjustments, in: context, canvasSize: canvasSize)
+        // S3: adjustments are applied once in SharedRenderPath (post-pass),
+        // not here — otherwise the Metal and software paths would diverge.
         return context.makeImage()
     }
 
@@ -131,8 +149,11 @@ public enum SoftwareTimelineRenderer {
             return
         }
         guard let mediaId = layer.mediaId,
-              let image = frameSource.frameImage(mediaId: mediaId, at: layer.sourceTimeSeconds, maxDimension: Int(max(canvasSize.width, canvasSize.height)))
+              var image = frameSource.frameImage(mediaId: mediaId, at: layer.sourceTimeSeconds, maxDimension: Int(max(canvasSize.width, canvasSize.height)))
         else { return }
+        // S3 shared pre-pass (grade/keying/mask/beauty/3D): same pixels
+        // the Metal path produces.
+        image = S3LayerPrepass.process(image: image, layer: layer, canvasSize: canvasSize)
 
         let rect = pixelRect(layer.rect, canvasSize: canvasSize)
         if let transition = layer.transition {
@@ -144,6 +165,25 @@ public enum SoftwareTimelineRenderer {
         context.saveGState()
         drawImage(image, in: rect, rotationDegrees: layer.rotationDegrees, alpha: CGFloat(layer.opacity), context: context)
         context.restoreGState()
+    }
+
+    /// Fetches the outgoing clip's frame and applies its own S3 colour
+    /// pre-pass, so a grade survives while the clip is visible mid-transition.
+    private static func transitionOtherImage(
+        transition: SceneTransitionState,
+        canvasSize: CGSize,
+        frameSource: FrameSourceProvider
+    ) -> CGImage? {
+        guard let otherId = transition.otherMediaId,
+              let image = frameSource.frameImage(mediaId: otherId, at: transition.otherSourceTime, maxDimension: Int(max(canvasSize.width, canvasSize.height))) else {
+            return nil
+        }
+        guard let otherColor = transition.otherColor else { return image }
+        let temp = SceneLayer(
+            clipId: UUID(), mediaId: otherId, sourceTimeSeconds: transition.otherSourceTime,
+            rect: transition.otherRect, rotationDegrees: 0, opacity: 1, zIndex: 0, visible: true,
+            transition: nil, adjustment: nil, color: otherColor, camera: nil, fromCompound: false)
+        return S3LayerPrepass.process(image: image, layer: temp, canvasSize: canvasSize)
     }
 
     private static func drawTransitionedLayer(
@@ -159,8 +199,7 @@ public enum SoftwareTimelineRenderer {
         let blend = transition.blend
         switch transition.kind {
         case .dissolve:
-            if let otherId = transition.otherMediaId,
-               let otherImage = frameSource.frameImage(mediaId: otherId, at: transition.otherSourceTime, maxDimension: Int(max(canvasSize.width, canvasSize.height))) {
+            if let otherImage = transitionOtherImage(transition: transition, canvasSize: canvasSize, frameSource: frameSource) {
                 context.saveGState()
                 drawImage(otherImage, in: otherRect, rotationDegrees: 0, alpha: CGFloat(transition.otherOpacity), context: context)
                 context.restoreGState()
@@ -169,8 +208,7 @@ public enum SoftwareTimelineRenderer {
             drawImage(image, in: rect, rotationDegrees: layer.rotationDegrees, alpha: CGFloat(layer.opacity), context: context)
             context.restoreGState()
         case .wipeLeft, .wipeRight:
-            if let otherId = transition.otherMediaId,
-               let otherImage = frameSource.frameImage(mediaId: otherId, at: transition.otherSourceTime, maxDimension: Int(max(canvasSize.width, canvasSize.height))) {
+            if let otherImage = transitionOtherImage(transition: transition, canvasSize: canvasSize, frameSource: frameSource) {
                 context.saveGState()
                 drawImage(otherImage, in: otherRect, rotationDegrees: 0, alpha: 1, context: context)
                 context.restoreGState()
@@ -186,8 +224,7 @@ public enum SoftwareTimelineRenderer {
             drawImage(image, in: rect, rotationDegrees: 0, alpha: CGFloat(layer.opacity), context: context)
             context.restoreGState()
         case .slide:
-            if let otherId = transition.otherMediaId,
-               let otherImage = frameSource.frameImage(mediaId: otherId, at: transition.otherSourceTime, maxDimension: Int(max(canvasSize.width, canvasSize.height))) {
+            if let otherImage = transitionOtherImage(transition: transition, canvasSize: canvasSize, frameSource: frameSource) {
                 context.saveGState()
                 drawImage(otherImage, in: otherRect, rotationDegrees: 0, alpha: 1, context: context)
                 context.restoreGState()
@@ -198,8 +235,7 @@ public enum SoftwareTimelineRenderer {
             drawImage(image, in: slidRect, rotationDegrees: 0, alpha: CGFloat(layer.opacity), context: context)
             context.restoreGState()
         case .circleOpen:
-            if let otherId = transition.otherMediaId,
-               let otherImage = frameSource.frameImage(mediaId: otherId, at: transition.otherSourceTime, maxDimension: Int(max(canvasSize.width, canvasSize.height))) {
+            if let otherImage = transitionOtherImage(transition: transition, canvasSize: canvasSize, frameSource: frameSource) {
                 context.saveGState()
                 drawImage(otherImage, in: otherRect, rotationDegrees: 0, alpha: 1, context: context)
                 context.restoreGState()
@@ -218,8 +254,7 @@ public enum SoftwareTimelineRenderer {
             context.restoreGState()
         case .fade, .fadeToBlack, .fadeToWhite:
             let dip = blend.dipColor ?? (r: 0, g: 0, b: 0)
-            if let otherId = transition.otherMediaId,
-               let otherImage = frameSource.frameImage(mediaId: otherId, at: transition.otherSourceTime, maxDimension: Int(max(canvasSize.width, canvasSize.height))) {
+            if let otherImage = transitionOtherImage(transition: transition, canvasSize: canvasSize, frameSource: frameSource) {
                 context.saveGState()
                 drawImage(otherImage, in: otherRect, rotationDegrees: 0, alpha: CGFloat(transition.otherOpacity), context: context)
                 context.restoreGState()
@@ -244,25 +279,6 @@ public enum SoftwareTimelineRenderer {
         context.translateBy(x: rect.midX, y: rect.midY)
         context.rotate(by: CGFloat(-rotationDegrees * Double.pi / 180.0))
         context.draw(image, in: CGRect(x: -rect.width / 2, y: -rect.height / 2, width: rect.width, height: rect.height))
-        context.restoreGState()
-    }
-
-    /// Brightness is applied as a white/black veil (S2 scope); contrast and
-    /// saturation are carried in the snapshot and applied by the S3 colour
-    /// pipeline. Brightness -1...1 maps to veil alpha 0...0.5.
-    private static func applyAdjustments(_ adjustments: [AdjustmentParams], in context: CGContext, canvasSize: CGSize) {
-        guard !adjustments.isEmpty else { return }
-        var brightness = 0.0
-        for params in adjustments { brightness += params.brightness }
-        brightness = min(1, max(-1, brightness))
-        guard brightness != 0 else { return }
-        context.saveGState()
-        if brightness > 0 {
-            context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: CGFloat(brightness * 0.5)))
-        } else {
-            context.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: CGFloat(-brightness * 0.5)))
-        }
-        context.fill(CGRect(x: 0, y: 0, width: canvasSize.width, height: canvasSize.height))
         context.restoreGState()
     }
 
@@ -408,7 +424,7 @@ public final class MetalTimelineRenderer {
         for layer in scene.layers where layer.visible {
             try drawLayer(layer, scene: scene, encoder: encoder, canvasSize: canvasSize, frameSource: frameSource)
         }
-        applyAdjustments(scene.activeAdjustments, encoder: encoder, canvasSize: canvasSize)
+        // S3: adjustments are applied once in SharedRenderPath (post-pass).
         encoder.endEncoding()
         commandBuffer.commit()
         commandBuffer.waitUntilCompleted()
@@ -432,9 +448,12 @@ public final class MetalTimelineRenderer {
             return
         }
         guard let mediaId = layer.mediaId,
-              let image = frameSource.frameImage(mediaId: mediaId, at: layer.sourceTimeSeconds, maxDimension: Int(max(canvasSize.width, canvasSize.height))),
-              let texture = texture(for: image)
+              var image = frameSource.frameImage(mediaId: mediaId, at: layer.sourceTimeSeconds, maxDimension: Int(max(canvasSize.width, canvasSize.height)))
         else { return }
+        // S3 shared pre-pass (grade/keying/mask/beauty/3D): same pixels
+        // the software path produces.
+        image = S3LayerPrepass.process(image: image, layer: layer, canvasSize: canvasSize)
+        guard let texture = texture(for: image) else { return }
 
         if let transition = layer.transition {
             try drawTransitionedLayer(
@@ -448,6 +467,27 @@ public final class MetalTimelineRenderer {
             encoder: encoder, canvasSize: canvasSize)
     }
 
+    /// Fetches the outgoing clip's texture with its own S3 colour
+    /// pre-pass applied (see the software renderer's twin).
+    private func transitionOtherTexture(
+        transition: SceneTransitionState,
+        canvasSize: CGSize,
+        frameSource: FrameSourceProvider
+    ) -> MTLTexture? {
+        guard let otherId = transition.otherMediaId,
+              var image = frameSource.frameImage(mediaId: otherId, at: transition.otherSourceTime, maxDimension: Int(max(canvasSize.width, canvasSize.height))) else {
+            return nil
+        }
+        if let otherColor = transition.otherColor {
+            let temp = SceneLayer(
+                clipId: UUID(), mediaId: otherId, sourceTimeSeconds: transition.otherSourceTime,
+                rect: transition.otherRect, rotationDegrees: 0, opacity: 1, zIndex: 0, visible: true,
+                transition: nil, adjustment: nil, color: otherColor, camera: nil, fromCompound: false)
+            image = S3LayerPrepass.process(image: image, layer: temp, canvasSize: canvasSize)
+        }
+        return texture(for: image)
+    }
+
     private func drawTransitionedLayer(
         incomingTexture: MTLTexture,
         layer: SceneLayer,
@@ -458,9 +498,7 @@ public final class MetalTimelineRenderer {
     ) throws {
         let blend = transition.blend
         // Outgoing clip first.
-        if let otherId = transition.otherMediaId,
-           let otherImage = frameSource.frameImage(mediaId: otherId, at: transition.otherSourceTime, maxDimension: Int(max(canvasSize.width, canvasSize.height))),
-           let otherTexture = texture(for: otherImage) {
+        if let otherTexture = transitionOtherTexture(transition: transition, canvasSize: canvasSize, frameSource: frameSource) {
             drawTexturedQuad(
                 texture: otherTexture, rect: transition.otherRect, rotationDegrees: 0,
                 opacity: Float(transition.otherOpacity), effectKind: 0, effectProgress: 0,
@@ -598,24 +636,6 @@ public final class MetalTimelineRenderer {
         return texture
     }
 
-    private func applyAdjustments(
-        _ adjustments: [AdjustmentParams],
-        encoder: MTLRenderCommandEncoder,
-        canvasSize: CGSize
-    ) {
-        guard !adjustments.isEmpty else { return }
-        var brightness = 0.0
-        for params in adjustments { brightness += params.brightness }
-        brightness = min(1, max(-1, brightness))
-        guard brightness != 0 else { return }
-        let color: SIMD4<Float>
-        if brightness > 0 {
-            color = SIMD4<Float>(1, 1, 1, Float(brightness * 0.5))
-        } else {
-            color = SIMD4<Float>(0, 0, 0, Float(-brightness * 0.5))
-        }
-        drawSolidQuad(color: color, rect: CGRect(x: 0, y: 0, width: 1, height: 1), encoder: encoder, canvasSize: canvasSize)
-    }
 
     private func readback(texture: MTLTexture, width: Int, height: Int) -> CGImage? {
         let bytesPerRow = width * 4
@@ -697,6 +717,16 @@ public enum TimelineRenderer {
         preferMetal: Bool
     ) async -> RenderedFrame {
         let scene = FrameEvaluator.evaluate(document, at: time)
+        // S3: cursor overlay for this frame (nil when no cursor track or
+        // when the cursor is hidden at this time).
+        var cursorOverlay: CursorOverlay? = nil
+        if let track = document.cursorTrack,
+           let position = track.position(at: time),
+           track.isVisible(at: time) {
+            cursorOverlay = CursorOverlay(
+                position: position, style: track.style, size: track.size,
+                clickActive: track.clickActive(at: time))
+        }
         var errors: [String] = []
         var images: [UUID: CGImage] = [:]
         var needed: [(UUID, Double)] = []
@@ -745,7 +775,7 @@ public enum TimelineRenderer {
         var rendered = SharedRenderPath.render(
             scene: scene, canvasSize: canvasSize,
             frameSource: SnapshotFrameSource(images: images),
-            preferMetal: preferMetal)
+            preferMetal: preferMetal, cursor: cursorOverlay)
         rendered.errors = errors + rendered.errors
         return rendered
     }
