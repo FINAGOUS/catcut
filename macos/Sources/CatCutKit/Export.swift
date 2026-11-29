@@ -5,6 +5,7 @@ import CoreGraphics
 import CoreMedia
 import CoreVideo
 import Foundation
+import SwiftUI
 import VideoToolbox
 
 // MARK: - Export (S4)
@@ -462,6 +463,79 @@ public final class ExportViewModel: ObservableObject {
             interpolationTargetFps: interpolationTargetFps, upscale: upscale)
     }
 
+    // MARK: S9d — frame-enhancement toggles (dialog bindings)
+
+    /// Frame rates the dialog offers for interpolation (30/60/120),
+    /// limited to rates above the preset's own frame rate:
+    /// interpolating to at-or-below the source rate emits no new
+    /// frames and fails validation.
+    public var availableInterpolationTargets: [Double] {
+        [30, 60, 120].filter { $0 > preset.frameRate }
+    }
+
+    /// Default target when the interpolation toggle is switched on.
+    public var defaultInterpolationTarget: Double? {
+        availableInterpolationTargets.first
+    }
+
+    /// Toggle binding for the dialog: on picks the default target
+    /// (60 fps on a 30 fps preset); off clears the target (nil).
+    /// A preset already at 120 fps offers no target, so switching on
+    /// is a no-op there and the dialog disables the toggle.
+    public var interpolationEnabled: Bool {
+        get { interpolationTargetFps != nil }
+        set {
+            if newValue {
+                if interpolationTargetFps == nil {
+                    interpolationTargetFps = defaultInterpolationTarget
+                }
+            } else {
+                interpolationTargetFps = nil
+            }
+        }
+    }
+
+    /// Upscale factors the dialog offers (2x/3x/4x).
+    public static let upscaleScaleOptions: [Double] = [2, 3, 4]
+
+    /// Toggle binding for the dialog: on picks 2x Lanczos; off
+    /// clears the option (nil).
+    public var upscaleEnabled: Bool {
+        get { upscale != nil }
+        set {
+            if newValue {
+                if upscale == nil { upscale = ExportUpscaleOptions(scale: 2, mode: .lanczos) }
+            } else {
+                upscale = nil
+            }
+        }
+    }
+
+    /// Scale picker binding (keeps the current mode; defaults to 2x
+    /// Lanczos when upscale was off).
+    public var upscaleScale: Double {
+        get { upscale?.scale ?? 2 }
+        set {
+            var options = upscale ?? ExportUpscaleOptions(scale: 2, mode: .lanczos)
+            options.scale = newValue
+            upscale = options
+        }
+    }
+
+    /// Mode picker binding (keeps the current scale; defaults to 2x
+    /// Lanczos when upscale was off). AI mode has no bundled model:
+    /// the exporter refuses it up front with
+    /// `AIAutomationError.upscaleModelNotAvailable` instead of
+    /// substituting Lanczos (see ExportUpscaler).
+    public var upscaleMode: ExportUpscaleMode {
+        get { upscale?.mode ?? .lanczos }
+        set {
+            var options = upscale ?? ExportUpscaleOptions(scale: 2, mode: .lanczos)
+            options.mode = newValue
+            upscale = options
+        }
+    }
+
     public func validate() -> String? {
         do {
             try settings.validate()
@@ -486,6 +560,87 @@ public final class ExportViewModel: ObservableObject {
             return nil
         } catch {
             return error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Export dialog: frame-enhancement section (S9d)
+//
+// The interpolation + upscale toggles for the export dialog. The
+// dialog itself (`ExportDialogView`) lives in AudioPanels.swift, so
+// it renders this section with one line —
+// `ExportFrameEnhancementOptionsView(model: model)` — placed after
+// the Spherical toggle. Everything the toggles bind to already
+// exists on `ExportViewModel` (interpolationTargetFps / upscale) and
+// flows into `ExportSettings` via `model.settings`, which the
+// background export hands to `Exporter.export`; the interpolation
+// and upscale export paths themselves were wired in S8, so these
+// toggles only switch them on. When on, the Exporter uses the
+// interpolated frame loop and the upscaled writer size; when off
+// (nil), the export is byte-identical to before.
+
+public struct ExportFrameEnhancementOptionsView: View {
+    @ObservedObject var model: ExportViewModel
+
+    public init(model: ExportViewModel) {
+        self.model = model
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(
+                "Interpolate frames to a higher frame rate",
+                isOn: Binding(
+                    get: { model.interpolationEnabled },
+                    set: { model.interpolationEnabled = $0 }))
+                .disabled(model.availableInterpolationTargets.isEmpty)
+            if model.interpolationEnabled {
+                Picker(
+                    "Target frame rate",
+                    selection: Binding(
+                        get: { model.interpolationTargetFps ?? model.defaultInterpolationTarget ?? 60 },
+                        set: { model.interpolationTargetFps = $0 })) {
+                    ForEach(model.availableInterpolationTargets, id: \.self) { fps in
+                        Text("\(Int(fps)) fps").tag(fps)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Text("Motion-compensated blending. The frame count changes; duration and audio do not.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Toggle(
+                "Upscale at export",
+                isOn: Binding(
+                    get: { model.upscaleEnabled },
+                    set: { model.upscaleEnabled = $0 }))
+            if model.upscaleEnabled {
+                Picker(
+                    "Scale",
+                    selection: Binding(
+                        get: { model.upscaleScale },
+                        set: { model.upscaleScale = $0 })) {
+                    ForEach(ExportViewModel.upscaleScaleOptions, id: \.self) { scale in
+                        Text("\(Int(scale))x").tag(scale)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Picker(
+                    "Mode",
+                    selection: Binding(
+                        get: { model.upscaleMode },
+                        set: { model.upscaleMode = $0 })) {
+                    Text("Lanczos").tag(ExportUpscaleMode.lanczos)
+                    Text("AI").tag(ExportUpscaleMode.ai)
+                }
+                .pickerStyle(.segmented)
+                if model.upscaleMode == .ai {
+                    Text("AI upscale needs a CoreML model that is not bundled in this build — export will refuse this setting instead of faking an AI result.")
+                        .font(.caption).foregroundStyle(.red)
+                } else {
+                    Text("Lanczos resampling: high-quality, not AI super-resolution.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
         }
     }
 }
