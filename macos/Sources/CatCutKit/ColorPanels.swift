@@ -58,6 +58,15 @@ public final class ColorPanelViewModel: ObservableObject {
         pendingZoomAmplitude = preset.zoomAmplitude
     }
 
+    @Published public var selectedFilterPreset: FilterPreset? = nil
+
+    /// S8 §1.3-1: applies one of the twelve filter presets — the
+    /// preset's grade parameter set replaces the panel grade.
+    public func applyFilterPreset(_ preset: FilterPreset) {
+        grade = preset.grade
+        selectedFilterPreset = preset
+    }
+
     @Published public var pendingMask: ShapeMask? = nil
     @Published public var pendingZoomAmplitude: Double = 1.0
 
