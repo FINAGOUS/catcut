@@ -28,6 +28,22 @@ public enum ProjectError: Error, LocalizedError {
     }
 }
 
+// MARK: - Lenient decoding
+//
+// Swift's synthesized Decodable does NOT fall back to a property's default
+// value when a key is missing (only Optional properties get that treatment).
+// A .catcut file written by an older build — or hand-edited — must still
+// load, so every model struct below decodes each key with
+// `decodeOrDefault`, falling back to the field default when the key is
+// absent or mistyped. Encoding stays synthesized.
+
+extension KeyedDecodingContainer {
+    func decodeOrDefault<T: Decodable>(_ type: T.Type, forKey key: Key, default defaultValue: @autoclosure () -> T) -> T {
+        guard contains(key) else { return defaultValue() }
+        return (try? decode(T.self, forKey: key)) ?? defaultValue()
+    }
+}
+
 // MARK: - Project model (.catcut JSON v1, same format as v2)
 
 /// Top-level .catcut project. Single-file JSON, `format: "catcut-editor"`,
@@ -53,6 +69,22 @@ public struct CatCutProject: Codable, Equatable {
     public var macos: MacOSSettings = MacOSSettings()
 
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        format = c.decodeOrDefault(String.self, forKey: .format, default: Self.formatName)
+        version = c.decodeOrDefault(Int.self, forKey: .version, default: Self.currentVersion)
+        name = c.decodeOrDefault(String.self, forKey: .name, default: "Untitled")
+        canvas = c.decodeOrDefault(Canvas.self, forKey: .canvas, default: Canvas())
+        media = c.decodeOrDefault([MediaItem].self, forKey: .media, default: [])
+        timeline = c.decodeOrDefault(Timeline.self, forKey: .timeline, default: Timeline())
+        color = c.decodeOrDefault(ColorSettings.self, forKey: .color, default: ColorSettings())
+        audio = c.decodeOrDefault(AudioSettings.self, forKey: .audio, default: AudioSettings())
+        subtitles = c.decodeOrDefault(SubtitleSettings.self, forKey: .subtitles, default: SubtitleSettings())
+        proxy = c.decodeOrDefault(ProxySettings.self, forKey: .proxy, default: ProxySettings())
+        settings = c.decodeOrDefault(ProjectSettings.self, forKey: .settings, default: ProjectSettings())
+        macos = c.decodeOrDefault(MacOSSettings.self, forKey: .macos, default: MacOSSettings())
+    }
 }
 
 public struct Canvas: Codable, Equatable {
@@ -61,6 +93,14 @@ public struct Canvas: Codable, Equatable {
     public var frameRate: Double = 30
     public var background: String = "#000000"
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        width = c.decodeOrDefault(Int.self, forKey: .width, default: 1920)
+        height = c.decodeOrDefault(Int.self, forKey: .height, default: 1080)
+        frameRate = c.decodeOrDefault(Double.self, forKey: .frameRate, default: 30)
+        background = c.decodeOrDefault(String.self, forKey: .background, default: "#000000")
+    }
 }
 
 public enum MediaKind: String, Codable {
@@ -86,6 +126,22 @@ public struct MediaItem: Codable, Equatable {
 
     public init() {}
 
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.decodeOrDefault(UUID.self, forKey: .id, default: UUID())
+        name = c.decodeOrDefault(String.self, forKey: .name, default: "")
+        path = c.decodeOrDefault(String.self, forKey: .path, default: "")
+        kind = c.decodeOrDefault(MediaKind.self, forKey: .kind, default: .video)
+        durationSeconds = try c.decodeIfPresent(Double.self, forKey: .durationSeconds)
+        width = try c.decodeIfPresent(Int.self, forKey: .width)
+        height = try c.decodeIfPresent(Int.self, forKey: .height)
+        frameRate = try c.decodeIfPresent(Double.self, forKey: .frameRate)
+        codec = try c.decodeIfPresent(String.self, forKey: .codec)
+        fileSize = try c.decodeIfPresent(Int64.self, forKey: .fileSize)
+        fileHash = try c.decodeIfPresent(String.self, forKey: .fileHash)
+        embedded = c.decodeOrDefault(Bool.self, forKey: .embedded, default: false)
+    }
+
     /// Resolves `path` against the project directory for relative paths.
     public func resolvedURL(projectDirectory: URL) -> URL {
         if path.hasPrefix("/") { return URL(fileURLWithPath: path) }
@@ -106,12 +162,39 @@ public struct TimelineClip: Codable, Equatable {
     public var outSeconds: Double = 0
     public var enabled: Bool = true
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.decodeOrDefault(UUID.self, forKey: .id, default: UUID())
+        mediaId = try c.decodeIfPresent(UUID.self, forKey: .mediaId)
+        name = c.decodeOrDefault(String.self, forKey: .name, default: "")
+        track = c.decodeOrDefault(Int.self, forKey: .track, default: 0)
+        role = c.decodeOrDefault(String.self, forKey: .role, default: "dialogue")
+        startSeconds = c.decodeOrDefault(Double.self, forKey: .startSeconds, default: 0)
+        durationSeconds = c.decodeOrDefault(Double.self, forKey: .durationSeconds, default: 0)
+        inSeconds = c.decodeOrDefault(Double.self, forKey: .inSeconds, default: 0)
+        outSeconds = c.decodeOrDefault(Double.self, forKey: .outSeconds, default: 0)
+        enabled = c.decodeOrDefault(Bool.self, forKey: .enabled, default: true)
+    }
 }
 
 public struct TimelineMarker: Codable, Equatable {
     public var timeSeconds: Double = 0
     public var color: String = "#FFD60A"
     public var text: String = ""
+
+    public init(timeSeconds: Double = 0, color: String = "#FFD60A", text: String = "") {
+        self.timeSeconds = timeSeconds
+        self.color = color
+        self.text = text
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        timeSeconds = c.decodeOrDefault(Double.self, forKey: .timeSeconds, default: 0)
+        color = c.decodeOrDefault(String.self, forKey: .color, default: "#FFD60A")
+        text = c.decodeOrDefault(String.self, forKey: .text, default: "")
+    }
 }
 
 public struct Timeline: Codable, Equatable {
@@ -123,6 +206,14 @@ public struct Timeline: Codable, Equatable {
     public var markers: [TimelineMarker] = []
 
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        mainStoryline = c.decodeOrDefault([TimelineClip].self, forKey: .mainStoryline, default: [])
+        connectedClips = c.decodeOrDefault([TimelineClip].self, forKey: .connectedClips, default: [])
+        roles = c.decodeOrDefault([String].self, forKey: .roles, default: ["dialogue", "music", "effects", "voiceover"])
+        markers = c.decodeOrDefault([TimelineMarker].self, forKey: .markers, default: [])
+    }
 
     /// Main-storyline clips abut, so total duration is the sum.
     public var mainStorylineDurationSeconds: Double {
@@ -138,6 +229,16 @@ public struct ColorSettings: Codable, Equatable {
     public var lutPath: String?
     public var presetName: String?
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        brightness = c.decodeOrDefault(Double.self, forKey: .brightness, default: 0)
+        contrast = c.decodeOrDefault(Double.self, forKey: .contrast, default: 1)
+        saturation = c.decodeOrDefault(Double.self, forKey: .saturation, default: 1)
+        temperature = c.decodeOrDefault(Double.self, forKey: .temperature, default: 0)
+        lutPath = try c.decodeIfPresent(String.self, forKey: .lutPath)
+        presetName = try c.decodeIfPresent(String.self, forKey: .presetName)
+    }
 }
 
 public struct AudioSettings: Codable, Equatable {
@@ -147,6 +248,14 @@ public struct AudioSettings: Codable, Equatable {
     public var rolesGainDb: [String: Double] = [:]
     public var duckingEnabled: Bool = false
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        masterGainDb = c.decodeOrDefault(Double.self, forKey: .masterGainDb, default: 0)
+        loudnessTargetLUFS = c.decodeOrDefault(Double.self, forKey: .loudnessTargetLUFS, default: -16)
+        rolesGainDb = c.decodeOrDefault([String: Double].self, forKey: .rolesGainDb, default: [:])
+        duckingEnabled = c.decodeOrDefault(Bool.self, forKey: .duckingEnabled, default: false)
+    }
 }
 
 public struct SubtitleCue: Codable, Equatable {
@@ -155,6 +264,29 @@ public struct SubtitleCue: Codable, Equatable {
     public var endSeconds: Double = 0
     public var text: String = ""
     public var style: String?
+
+    public init(
+        id: UUID = UUID(),
+        startSeconds: Double = 0,
+        endSeconds: Double = 0,
+        text: String = "",
+        style: String? = nil
+    ) {
+        self.id = id
+        self.startSeconds = startSeconds
+        self.endSeconds = endSeconds
+        self.text = text
+        self.style = style
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.decodeOrDefault(UUID.self, forKey: .id, default: UUID())
+        startSeconds = c.decodeOrDefault(Double.self, forKey: .startSeconds, default: 0)
+        endSeconds = c.decodeOrDefault(Double.self, forKey: .endSeconds, default: 0)
+        text = c.decodeOrDefault(String.self, forKey: .text, default: "")
+        style = try c.decodeIfPresent(String.self, forKey: .style)
+    }
 }
 
 public struct SubtitleSettings: Codable, Equatable {
@@ -162,6 +294,13 @@ public struct SubtitleSettings: Codable, Equatable {
     public var burnIn: Bool = false
     public var styleName: String?
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        cues = c.decodeOrDefault([SubtitleCue].self, forKey: .cues, default: [])
+        burnIn = c.decodeOrDefault(Bool.self, forKey: .burnIn, default: false)
+        styleName = try c.decodeIfPresent(String.self, forKey: .styleName)
+    }
 }
 
 public struct ProxySettings: Codable, Equatable {
@@ -172,6 +311,13 @@ public struct ProxySettings: Codable, Equatable {
     public var tier: String = "720p"
     public var generateInBackground: Bool = true
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = c.decodeOrDefault(Bool.self, forKey: .enabled, default: true)
+        tier = c.decodeOrDefault(String.self, forKey: .tier, default: "720p")
+        generateInBackground = c.decodeOrDefault(Bool.self, forKey: .generateInBackground, default: true)
+    }
 }
 
 public struct ProjectSettings: Codable, Equatable {
@@ -179,12 +325,25 @@ public struct ProjectSettings: Codable, Equatable {
     public var cacheDirectory: String?
     public var defaultExportPreset: String?
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        autosaveIntervalSeconds = c.decodeOrDefault(Double.self, forKey: .autosaveIntervalSeconds, default: 30)
+        cacheDirectory = try c.decodeIfPresent(String.self, forKey: .cacheDirectory)
+        defaultExportPreset = try c.decodeIfPresent(String.self, forKey: .defaultExportPreset)
+    }
 }
 
 public struct MacOSSettings: Codable, Equatable {
     public var workspacePreset: String = "edit"
     public var workspace: WorkspaceState = WorkspaceState.default()
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        workspacePreset = c.decodeOrDefault(String.self, forKey: .workspacePreset, default: "edit")
+        workspace = c.decodeOrDefault(WorkspaceState.self, forKey: .workspace, default: WorkspaceState.default())
+    }
 }
 
 // MARK: - Store: load / atomic save / autosave
@@ -280,8 +439,10 @@ public final class ProjectStore {
         }
     }
 
-    /// Temp file in the same directory + replace/move, so the write is atomic
-    /// and stays on the same volume. A previous version is kept as `<file>.bak`.
+    /// Temp file in the same directory + atomic replace, so the write stays on
+    /// the same volume and a crash mid-save cannot corrupt the project.
+    /// The previous version is kept as `<file>.bak` (copied explicitly before
+    /// the replace — `replaceItem`'s own backup naming is not relied upon).
     private func atomicWrite(data: Data, to url: URL, keepBackup: Bool) throws {
         let directory = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -289,10 +450,17 @@ public final class ProjectStore {
         do {
             try data.write(to: temp)
             if FileManager.default.fileExists(atPath: url.path) {
+                if keepBackup {
+                    let backup = URL(fileURLWithPath: url.path + ".bak")
+                    if FileManager.default.fileExists(atPath: backup.path) {
+                        try FileManager.default.removeItem(at: backup)
+                    }
+                    try FileManager.default.copyItem(at: url, to: backup)
+                }
                 try FileManager.default.replaceItem(
                     at: url,
                     withItemAt: temp,
-                    backupItemName: keepBackup ? url.lastPathComponent + ".bak" : nil,
+                    backupItemName: nil,
                     options: [],
                     resultingItemURL: nil
                 )
