@@ -674,14 +674,21 @@ public enum SuperResolution {
         struct Tap { let index: Int; let weight: Double }
         func weights(outCount: Int, inCount: Int) -> [[Tap]] {
             let scale = Double(inCount) / Double(outCount)
+            // Anti-aliasing widening: for downscale the kernel widens
+            // by the scale factor; for upscale it stays at the native
+            // Lanczos-3 width (3 input px). Dividing by `scale`
+            // unconditionally (the old bug) narrowed the kernel to
+            // ~nearest-neighbour on upscale, so a step edge stayed a
+            // 0 px step.
+            let filterScale = max(1.0, scale)
             return (0..<outCount).map { o in
                 let center = (Double(o) + 0.5) * scale - 0.5
-                let lo = max(0, Int(floor(center - 3 * scale)))
-                let hi = min(inCount - 1, Int(ceil(center + 3 * scale)))
+                let lo = max(0, Int(floor(center - 3 * filterScale)))
+                let hi = min(inCount - 1, Int(ceil(center + 3 * filterScale)))
                 var taps: [Tap] = []
                 var sum = 0.0
                 for i in lo...hi {
-                    let w = lanczos((Double(i) - center) / scale)
+                    let w = lanczos((Double(i) - center) / filterScale)
                     taps.append(Tap(index: i, weight: w))
                     sum += w
                 }
