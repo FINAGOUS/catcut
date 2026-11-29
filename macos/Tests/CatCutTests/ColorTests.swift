@@ -259,7 +259,7 @@ final class ColorTests: XCTestCase {
     }
 
     func testReferenceStillsAndBeforeAfter() throws {
-        var model = ColorPanelViewModel()
+        let model = ColorPanelViewModel()
         model.grade.curves.red = [CurvePoint(x: 0, y: 0), CurvePoint(x: 1, y: 0.5)]
         model.saveReferenceStill(name: "Half red")
         XCTAssertEqual(model.stills.stills.count, 1)
@@ -601,9 +601,9 @@ final class ColorTests: XCTestCase {
             let back = try JSONDecoder().decode(TalkPreset.self, from: data)
             XCTAssertEqual(back, preset, "preset \(preset.id) survives JSON round-trip")
         }
-        XCTAssertEqual(TalkPresets.preset(id: "talking-head-round-frame")?.zoomAmplitude, 1.3, accuracy: 1e-9)
-        XCTAssertEqual(TalkPresets.preset(id: "talking-head-big-text")?.zoomAmplitude, 1.4, accuracy: 1e-9)
-        XCTAssertEqual(TalkPresets.preset(id: "vertical-word-highlight")?.zoomAmplitude, 1.25, accuracy: 1e-9)
+        XCTAssertEqual(TalkPresets.preset(id: "talking-head-round-frame")?.zoomAmplitude ?? 0, 1.3, accuracy: 1e-9)
+        XCTAssertEqual(TalkPresets.preset(id: "talking-head-big-text")?.zoomAmplitude ?? 0, 1.4, accuracy: 1e-9)
+        XCTAssertEqual(TalkPresets.preset(id: "vertical-word-highlight")?.zoomAmplitude ?? 0, 1.25, accuracy: 1e-9)
         XCTAssertEqual(TalkPresets.preset(id: "vertical-word-highlight")?.aspect, "9:16")
         XCTAssertTrue(TalkPresets.preset(id: "vertical-word-highlight")?.wordHighlight ?? false)
         XCTAssertEqual(TalkPresets.preset(id: "talking-head-round-frame")?.mask?.kind, .circle)
