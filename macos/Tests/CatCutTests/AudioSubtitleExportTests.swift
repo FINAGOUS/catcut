@@ -965,7 +965,8 @@ final class AudioSubtitleExportTests: XCTestCase {
         doc.subtitles = sampleTrack()
         let data = try JSONEncoder().encode(doc)
         let decoded = try JSONDecoder().decode(TimelineDocument.self, from: data)
-        XCTAssertEqual(decoded.audioMix?.settings(for: "dialogue")?.gainDb, -3, accuracy: 1e-9)
+        let dialogueGain = decoded.audioMix?.settings(for: "dialogue").gainDb ?? -999
+        XCTAssertEqual(dialogueGain, -3, accuracy: 1e-9)
         XCTAssertEqual(decoded.subtitles?.cues.count, 2)
         XCTAssertEqual(decoded.subtitles?.cues[0].primary, "你好世界")
         // Old JSON without the S4 fields still decodes (defaults).
