@@ -156,6 +156,10 @@ public struct S2Clip: Codable, Equatable {
     public var color: ColorLayerSettings? = nil
     /// S3 authored camera motion (auto-zoom clips, screen 3D, stabilizer).
     public var camera: CameraMotionSettings? = nil
+    /// S4 audio settings for this clip (type preset, EQ, compressor,
+    /// denoise, voice change, volume keyframes, fades). Nil = inherit
+    /// the role mix.
+    public var audio: ClipAudioSettings? = nil
 
     public init() {}
 
@@ -185,6 +189,7 @@ public struct S2Clip: Codable, Equatable {
         multicam = try c.decodeIfPresent(MulticamRef.self, forKey: .multicam)
         color = try c.decodeIfPresent(ColorLayerSettings.self, forKey: .color)
         camera = try c.decodeIfPresent(CameraMotionSettings.self, forKey: .camera)
+        audio = try c.decodeIfPresent(ClipAudioSettings.self, forKey: .audio)
     }
 
     public var endSeconds: Double { startSeconds + durationSeconds }
@@ -285,6 +290,11 @@ public struct TimelineDocument: Codable, Equatable {
     public var markers: [TimelineMarker] = []
     /// S3: the cursor's own track, stored separately from the video.
     public var cursorTrack: CursorTrack? = nil
+    /// S4: document-level audio mix (per-role settings, master bus,
+    /// ducking). Nil = defaults.
+    public var audioMix: AudioMixSettings? = nil
+    /// S4: subtitle track (cues + dual language + sidecar/burn mode).
+    public var subtitles: SubtitleTrack? = nil
 
     public init() {}
 
@@ -301,6 +311,8 @@ public struct TimelineDocument: Codable, Equatable {
         roles = c.decodeOrDefault([String].self, forKey: .roles, default: ClipRole.builtIn)
         markers = c.decodeOrDefault([TimelineMarker].self, forKey: .markers, default: [])
         cursorTrack = try c.decodeIfPresent(CursorTrack.self, forKey: .cursorTrack)
+        audioMix = try c.decodeIfPresent(AudioMixSettings.self, forKey: .audioMix)
+        subtitles = try c.decodeIfPresent(SubtitleTrack.self, forKey: .subtitles)
     }
 
     public static func defaultTracks() -> [TimelineTrack] {
