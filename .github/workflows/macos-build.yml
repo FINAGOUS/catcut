@@ -16,7 +16,7 @@ permissions:
 jobs:
   build-macos:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -103,9 +103,34 @@ jobs:
         timeout-minutes: 8
         run: swift test --package-path macos --filter 'ColorTests' 2>&1 | tee -a macos-test.log
 
-      - name: Test audio, subtitles & export (S4)
-        timeout-minutes: 12
-        run: swift test --package-path macos --filter 'AudioSubtitleExportTests' 2>&1 | tee -a macos-test.log
+      # S4 is split into groups (same pattern as S0-S3): one `swift test`
+      # run stays silent when piped through tee because XCTest output is
+      # block-buffered and only flushes on exit, so a single 12-minute step
+      # that times out leaves no per-test trace. Each group exits (and
+      # flushes) on its own, so a slow/hung group is attributable.
+      # Run 46231257159 proved the point: the whole S4 suite ran past 12
+      # minutes with zero test lines in the log — slowness, not a hang.
+      # The 8K software encode is the long pole (no GPU on the runner);
+      # speed is NOT asserted anywhere, only completion.
+      - name: Test audio DSP (S4a)
+        timeout-minutes: 5
+        run: swift test --package-path macos --filter 'AudioSubtitleExportTests.test(RoleGain|PanLeftRight|MuteSolo|StemChannel|VolumeKeyframes|Fades|LoudnessRelative|LoudnessNormalization|Denoise|Ducking|EQSpot|CompressorSpot|AudioType|DeClick|DeReverb|VoicePitch|VoiceEcho|VocalSeparation|BeatDetection|BeatCut|Remix|Alignment|Multichannel|ClipAudioChain|MixTimelineAudio)' 2>&1 | tee -a macos-test.log
+
+      - name: Test subtitles, text-cut, voiceover & TTS (S4b)
+        timeout-minutes: 6
+        run: swift test --package-path macos --filter 'AudioSubtitleExportTests.test(SRTRoundTrip|VTTRoundTrip|ASSRoundTrip|SubtitleSidecar|AutoSubtitle|TextCut|Voiceover|TTS|TimelineDocumentAudio)' 2>&1 | tee -a macos-test.log
+
+      - name: Test export infra, chapters & spherical (S4c)
+        timeout-minutes: 6
+        run: swift test --package-path macos --filter 'AudioSubtitleExportTests.test(ExportPresetValidation|CustomPreset|ExportQueue|ExportViewModel|MixerViewModel|ChapterMuxing|SphericalV2Survives|HardwareProbe)' 2>&1 | tee -a macos-test.log
+
+      - name: Test exports 1080p, loudness, switches, chapters (S4d)
+        timeout-minutes: 10
+        run: swift test --package-path macos --filter 'AudioSubtitleExportTests.test(Export1080p|ExportLoudness|ExportSwitches|ExportChapters|ExportSpherical)' 2>&1 | tee -a macos-test.log
+
+      - name: Test exports 4K, HDR & 8K (S4e)
+        timeout-minutes: 15
+        run: swift test --package-path macos --filter 'AudioSubtitleExportTests.test(Export4K|ExportHDR|Export8K)' 2>&1 | tee -a macos-test.log
 
       - name: Assemble .app bundle
         run: |
