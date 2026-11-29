@@ -295,6 +295,9 @@ public struct TimelineDocument: Codable, Equatable {
     public var audioMix: AudioMixSettings? = nil
     /// S4: subtitle track (cues + dual language + sidecar/burn mode).
     public var subtitles: SubtitleTrack? = nil
+    /// S7: AI effects registered on the document (reframe / sticker
+    /// follow / clone / Morph Cut). Nil = none registered.
+    public var aiEffects: AIEffects? = nil
 
     public init() {}
 
@@ -313,6 +316,7 @@ public struct TimelineDocument: Codable, Equatable {
         cursorTrack = try c.decodeIfPresent(CursorTrack.self, forKey: .cursorTrack)
         audioMix = try c.decodeIfPresent(AudioMixSettings.self, forKey: .audioMix)
         subtitles = try c.decodeIfPresent(SubtitleTrack.self, forKey: .subtitles)
+        aiEffects = try c.decodeIfPresent(AIEffects.self, forKey: .aiEffects)
     }
 
     public static func defaultTracks() -> [TimelineTrack] {
