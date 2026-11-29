@@ -729,10 +729,10 @@ final class AudioSubtitleExportTests: XCTestCase {
         XCTAssertEqual(chapters[1].endSeconds, 2.0, accuracy: 0.05)
         // AVFoundation must see the same chapters (the ffprobe-equivalent read-back).
         let asset = AVAsset(url: url)
-        let groups = asset.chapterMetadataGroups(withTitleLocale: nil, containingItemsWithCommonKeys: nil)
+        let groups = await asset.chapterMetadataGroups(withTitleLocale: Locale(identifier: "en-US"), containingItemsWithCommonKeys: nil)
         XCTAssertEqual(groups.count, 2, "AVFoundation must surface both muxed chapters")
         let titles = groups.compactMap { group in
-            group.items.first { $0.commonKey == .commonKeyTitle }?.stringValue
+            group.items.first { $0.commonKey == AVMetadataKey.commonKeyTitle }?.stringValue
         }
         XCTAssertEqual(titles, ["Intro", "Main"])
     }
@@ -875,7 +875,7 @@ final class AudioSubtitleExportTests: XCTestCase {
         let chapters = try MP4BoxEditor.readChapters(url: outURL)
         XCTAssertEqual(chapters.map { $0.title }, ["Intro", "Main"])
         let asset = AVAsset(url: outURL)
-        let groups = asset.chapterMetadataGroups(withTitleLocale: nil, containingItemsWithCommonKeys: nil)
+        let groups = await asset.chapterMetadataGroups(withTitleLocale: Locale(identifier: "en-US"), containingItemsWithCommonKeys: nil)
         XCTAssertEqual(groups.count, 2, "exported chapters must be visible to AVFoundation")
     }
 
@@ -965,7 +965,7 @@ final class AudioSubtitleExportTests: XCTestCase {
         doc.subtitles = sampleTrack()
         let data = try JSONEncoder().encode(doc)
         let decoded = try JSONDecoder().decode(TimelineDocument.self, from: data)
-        XCTAssertEqual(decoded.audioMix?.settings(for: "dialogue").gainDb, -3, accuracy: 1e-9)
+        XCTAssertEqual(decoded.audioMix?.settings(for: "dialogue")?.gainDb, -3, accuracy: 1e-9)
         XCTAssertEqual(decoded.subtitles?.cues.count, 2)
         XCTAssertEqual(decoded.subtitles?.cues[0].primary, "你好世界")
         // Old JSON without the S4 fields still decodes (defaults).
