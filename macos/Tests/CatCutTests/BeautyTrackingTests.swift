@@ -70,9 +70,9 @@ final class BeautyTrackingTests: XCTestCase {
         XCTAssertNil(plan.rect(at: 0.1), "lost frame reports no rect")
         XCTAssertNil(plan.rect(at: 0.2), "second lost frame still reports no rect")
         let held = plan.rectHolding(at: 0.2)
-        XCTAssertEqual(held?.centre.x, 0.3, accuracy: 1e-9, "lost frames hold the last rect")
-        XCTAssertEqual(held?.centre.y, 0.4, accuracy: 1e-9)
-        XCTAssertEqual(held?.width, 0.2, accuracy: 1e-9)
+        XCTAssertEqual(held?.centre.x ?? -1, 0.3, accuracy: 1e-9, "lost frames hold the last rect")
+        XCTAssertEqual(held?.centre.y ?? -1, 0.4, accuracy: 1e-9)
+        XCTAssertEqual(held?.width ?? -1, 0.2, accuracy: 1e-9)
     }
 
     func testTrackerBeforeFirstDetectionHasNoRect() {
@@ -119,8 +119,8 @@ final class BeautyTrackingTests: XCTestCase {
         let plan = try await BeautyFaceTracker.plan(from: detector, frames: frames, frameRate: 2)
         XCTAssertEqual(plan.points.count, 2)
         XCTAssertFalse(plan.points[0].lost)
-        XCTAssertEqual(plan.rect(at: 0)?.centre.x, 0.4, accuracy: 1e-9)
-        XCTAssertEqual(plan.rect(at: 0.5)?.centre.x, 0.4, accuracy: 1e-9)
+        XCTAssertEqual(plan.rect(at: 0)?.centre.x ?? -1, 0.4, accuracy: 1e-9)
+        XCTAssertEqual(plan.rect(at: 0.5)?.centre.x ?? -1, 0.4, accuracy: 1e-9)
     }
 
     // MARK: Render pre-pass integration (shared preview/export path)
