@@ -1,0 +1,258 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+
+// MARK: - Media library store
+//
+// Import flow: pick/drop a file → probe (async, never throws) → item added
+// with probe info → proxy generation enqueued automatically (default ON) →
+// thumbnail + waveform generated in the background. Disk cache lives under
+// the cache directory: thumbnails/<hash>.jpg, waveforms/<hash>.json,
+// proxies/<hash>_<tier>.mp4. External/network volumes get a warning on the
+// item (plan §1.1; full S7 treatment deferred).
+
+@MainActor
+public final class MediaLibraryStore: ObservableObject {
+    @Published public var items: [MediaItem] = []
+    @Published public var probeResults: [UUID: ProbeResult] = [:]
+    @Published public var proxyStatus: [UUID: ProxyStatus] = [:]
+    @Published public var thumbnails: [UUID: CGImage] = [:]
+    @Published public var waveforms: [UUID: [Float]] = [:]
+    @Published public var selectedItemID: UUID?
+    @Published public var playbackSource: PlaybackSource = .proxy
+    @Published public var backgroundTasks: [BackgroundTask] = []
+    @Published public var lastImportError: ImportFailure?
+    @Published public var lastImportURL: URL?
+
+    public var proxySettings = ProxySettings()
+    public let proxyManager = ProxyManager()
+    public let cacheDirectory: URL
+
+    private var taskHandles: [UUID: Task<Void, Never>] = [:]
+
+    public init(cacheDirectory: URL? = nil) {
+        if let cacheDirectory {
+            self.cacheDirectory = cacheDirectory
+        } else {
+            self.cacheDirectory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+                .appendingPathComponent("com.catcut.macos")
+                ?? FileManager.default.temporaryDirectory.appendingPathComponent("com.catcut.macos")
+        }
+    }
+
+    // MARK: Disk cache paths
+
+    public static func cacheKey(for item: MediaItem) -> String {
+        item.fileHash ?? item.id.uuidString
+    }
+
+    public static func thumbnailCacheURL(for item: MediaItem, cacheDir: URL) -> URL {
+        cacheDir.appendingPathComponent("thumbnails").appendingPathComponent("\(cacheKey(for: item)).jpg")
+    }
+
+    public static func waveformCacheURL(for item: MediaItem, cacheDir: URL) -> URL {
+        cacheDir.appendingPathComponent("waveforms").appendingPathComponent("\(cacheKey(for: item)).json")
+    }
+
+    // MARK: Import
+
+    /// Imports one file. On failure `lastImportError` / `lastImportURL` are
+    /// set for the UI alert (with the Transcode & Import exit); the throw
+    /// never escapes to the UI.
+    public func importFile(url: URL) async {
+        do {
+            let (item, probe) = try await MediaImporter.importFile(url: url)
+            probeResults[item.id] = probe
+            items.append(item)
+            proxyStatus[item.id] = .notStarted
+            startBackgroundWork(for: item)
+        } catch let failure as ImportFailure {
+            lastImportError = failure
+            lastImportURL = url
+        } catch {
+            lastImportError = .unreadableContainer
+            lastImportURL = url
+        }
+    }
+
+    public func clearLastImportError() {
+        lastImportError = nil
+        lastImportURL = nil
+    }
+
+    /// One-click exit from an import failure: transcode the failed file and
+    /// import the result. The new item records `transcodedFrom`.
+    public func transcodeAndImportLastFailure() async {
+        guard let url = lastImportURL else { return }
+        lastImportError = nil
+        lastImportURL = nil
+        let destDir = cacheDirectory.appendingPathComponent("transcoded")
+        try? FileManager.default.createDirectory(at: destDir, withIntermediateDirectories: true)
+        let dest = destDir.appendingPathComponent(
+            url.deletingPathExtension().lastPathComponent + "-editable.mp4")
+        let task = BackgroundTask(kind: .transcode, mediaItemID: nil, label: "Transcode: \(url.lastPathComponent)")
+        backgroundTasks.append(task)
+        do {
+            let (item, probe) = try await Transcoder.transcodeAndImport(url: url, destination: dest)
+            probeResults[item.id] = probe
+            items.append(item)
+            proxyStatus[item.id] = .notStarted
+            updateTask(task.id, progress: 1, state: .done)
+            startBackgroundWork(for: item)
+        } catch let failure as ImportFailure {
+            updateTask(task.id, progress: 0, state: .failed, errorMessage: failure.localizedDescription)
+            lastImportError = failure
+            lastImportURL = url
+        } catch {
+            updateTask(task.id, progress: 0, state: .failed, errorMessage: error.localizedDescription)
+            lastImportError = .unreadableContainer
+            lastImportURL = url
+        }
+    }
+
+    // MARK: Playback resolution
+
+    /// URL the player should use for `item`. Proxy mode with a proxy that
+    /// is not ready throws `ProxyError.missingProxy` (hard error).
+    public func playbackURL(for item: MediaItem) throws -> URL {
+        let status = proxyStatus[item.id] ?? proxyManager.status(for: item.id)
+        return try proxyManager.playbackURL(
+            for: item, proxyStatus: status,
+            preferProxy: playbackSource == .proxy, cacheDir: cacheDirectory)
+    }
+
+    /// Export always uses the original, whatever the playback source is.
+    public func originalURL(for item: MediaItem) -> URL {
+        proxyManager.originalURL(for: item)
+    }
+
+    // MARK: Proxy tier switching
+
+    /// Regenerates the proxy for `item` at `tier` (deletes the old one).
+    public func regenerateProxy(for item: MediaItem, tier: ProxyTier) {
+        // Cancel any in-flight proxy task for this item.
+        for task in backgroundTasks where task.kind == .proxy && task.mediaItemID == item.id && task.state == .running {
+            cancelBackgroundTask(id: task.id)
+        }
+        if let idx = items.firstIndex(where: { $0.id == item.id }) {
+            items[idx].proxyTier = tier.rawValue
+        }
+        var updated = item
+        updated.proxyTier = tier.rawValue
+        proxyStatus[item.id] = .notStarted
+        startProxyGeneration(for: updated, tier: tier)
+    }
+
+    // MARK: Background work
+
+    private func startBackgroundWork(for item: MediaItem) {
+        // Thumbnail.
+        let thumbTask = BackgroundTask(kind: .thumbnail, mediaItemID: item.id, label: "Thumbnail: \(item.name)")
+        backgroundTasks.append(thumbTask)
+        Task {
+            if let cg = await ThumbnailGenerator.thumbnail(
+                url: URL(fileURLWithPath: item.path), at: 0, maxDimension: 256) {
+                self.thumbnails[item.id] = cg
+                Self.writeThumbnailJPEG(cg, to: Self.thumbnailCacheURL(for: item, cacheDir: self.cacheDirectory))
+                if let idx = self.items.firstIndex(where: { $0.id == item.id }) {
+                    self.items[idx].thumbnailCached = true
+                }
+            }
+            self.updateTask(thumbTask.id, progress: 1, state: .done)
+        }
+
+        // Waveform.
+        let waveTask = BackgroundTask(kind: .waveform, mediaItemID: item.id, label: "Waveform: \(item.name)")
+        backgroundTasks.append(waveTask)
+        Task {
+            let peaks = await WaveformGenerator.peaks(for: URL(fileURLWithPath: item.path), bucketCount: 100)
+            self.waveforms[item.id] = peaks
+            if let data = try? JSONEncoder().encode(peaks) {
+                let url = Self.waveformCacheURL(for: item, cacheDir: self.cacheDirectory)
+                try? FileManager.default.createDirectory(
+                    at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? data.write(to: url)
+            }
+            if let idx = self.items.firstIndex(where: { $0.id == item.id }) {
+                self.items[idx].waveformCached = true
+            }
+            self.updateTask(waveTask.id, progress: 1, state: .done)
+        }
+
+        // Proxy (default ON).
+        if proxySettings.enabled {
+            let tier = ProxyTier(rawValue: proxySettings.tier) ?? .p720
+            startProxyGeneration(for: item, tier: tier)
+        }
+    }
+
+    private func startProxyGeneration(for item: MediaItem, tier: ProxyTier) {
+        let proxyTask = BackgroundTask(kind: .proxy, mediaItemID: item.id, label: "Proxy \(tier.rawValue): \(item.name)")
+        backgroundTasks.append(proxyTask)
+        proxyStatus[item.id] = .generating(progress: 0)
+        let handle = Task {
+            do {
+                for try await progress in self.proxyManager.generateProxy(
+                    for: item, tier: tier, cacheDir: self.cacheDirectory) {
+                    self.proxyStatus[item.id] = .generating(progress: progress)
+                    self.updateTask(proxyTask.id, progress: progress, state: .running)
+                }
+                self.proxyStatus[item.id] = .ready
+                self.updateTask(proxyTask.id, progress: 1, state: .done)
+                if let idx = self.items.firstIndex(where: { $0.id == item.id }) {
+                    self.items[idx].proxyPath = self.proxyManager.proxyURL(
+                        for: item, tier: tier, cacheDir: self.cacheDirectory).path
+                    self.items[idx].proxyTier = tier.rawValue
+                    self.items[idx].proxyStatusRaw = ProxyStatus.ready.rawValue
+                }
+            } catch is CancellationError {
+                self.proxyStatus[item.id] = .cancelled
+                self.setTaskState(proxyTask.id, state: .cancelled)
+            } catch {
+                self.proxyStatus[item.id] = .failed(reason: error.localizedDescription)
+                self.updateTask(proxyTask.id, progress: 0, state: .failed, errorMessage: error.localizedDescription)
+            }
+        }
+        taskHandles[proxyTask.id] = handle
+        if let idx = backgroundTasks.firstIndex(where: { $0.id == proxyTask.id }) {
+            backgroundTasks[idx].onCancel = { [weak self] in
+                Task { @MainActor in self?.cancelBackgroundTask(id: proxyTask.id) }
+            }
+        }
+    }
+
+    // MARK: Task bookkeeping
+
+    public func updateTask(_ id: UUID, progress: Double, state: BackgroundTaskState, errorMessage: String? = nil) {
+        guard let idx = backgroundTasks.firstIndex(where: { $0.id == id }) else { return }
+        backgroundTasks[idx].progress = progress
+        backgroundTasks[idx].state = state
+        if let errorMessage {
+            backgroundTasks[idx].errorMessage = errorMessage
+        }
+    }
+
+    public func setTaskState(_ id: UUID, state: BackgroundTaskState) {
+        guard let idx = backgroundTasks.firstIndex(where: { $0.id == id }) else { return }
+        backgroundTasks[idx].state = state
+    }
+
+    public func cancelBackgroundTask(id: UUID) {
+        taskHandles[id]?.cancel()
+        taskHandles[id] = nil
+        setTaskState(id, state: .cancelled)
+    }
+
+    // MARK: Thumbnail disk cache
+
+    private static func writeThumbnailJPEG(_ cgImage: CGImage, to url: URL) {
+        try? FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard let dest = CGImageDestinationCreateWithURL(
+            url as CFURL, "public.jpeg" as CFString, 1, nil) else { return }
+        CGImageDestinationAddImage(
+            dest, cgImage,
+            [kCGImageDestinationLossyCompressionQuality as String: 0.8] as CFDictionary)
+        CGImageDestinationFinalize(dest)
+    }
+}
