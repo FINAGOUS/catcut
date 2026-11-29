@@ -216,7 +216,7 @@ public struct TrackedBeautyPlan: Codable, Equatable {
     /// beauty mask is then empty and nothing is applied.
     public func rectHolding(at time: Double) -> FaceRect? {
         guard let i = index(at: time) else { return nil }
-        for j in stride(from: i, through: 0, by: -1) where !points[j].lost, !points[j].rect.isEmpty {
+        for j in stride(from: i, through: 0, by: -1) where !points[j].lost && !points[j].rect.isEmpty {
             return points[j].rect
         }
         return nil
