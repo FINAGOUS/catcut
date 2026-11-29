@@ -158,11 +158,10 @@ public final class VideoDecoder {
             group.addTask {
                 try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<CVPixelBuffer, Error>) in
                     var infoFlags = VTDecodeInfoFlags()
+                    // Note: in this SDK the call is all-positional
+                    // (no argument labels).
                     let decodeStatus = VTDecompressionSessionDecodeFrameWithOutputHandler(
-                        session,
-                        sampleBuffer: sampleBuffer,
-                        flags: [],
-                        infoFlagsOut: &infoFlags
+                        session, sampleBuffer, [], &infoFlags
                     ) { status, _, imageBuffer, _, _ in
                         if status == noErr, let imageBuffer {
                             continuation.resume(returning: imageBuffer)
