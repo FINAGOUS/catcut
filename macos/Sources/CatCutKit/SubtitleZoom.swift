@@ -30,10 +30,14 @@ import Foundation
 public struct SubtitleZoomOptions: Codable, Equatable {
     /// Scale outside speech.
     public var baseScale: Double = 1.0
-    /// Peak scale for an ordinary sentence.
-    public var normalPeak: Double = 1.15
+    /// Peak scale for an ordinary sentence. Hard-capped at 1.6.
+    public var normalPeak: Double = 1.15 {
+        didSet { normalPeak = min(1.6, max(baseScale, normalPeak)) }
+    }
     /// Peak scale for an emphasis sentence. Hard-capped at 1.6.
-    public var emphasisPeak: Double = 1.6
+    public var emphasisPeak: Double = 1.6 {
+        didSet { emphasisPeak = min(1.6, max(baseScale, emphasisPeak)) }
+    }
     /// Ramp time at the start and end of each cue.
     public var easeSeconds: Double = 0.15
     /// A gap this long (or longer) earns an ease back to baseScale;
