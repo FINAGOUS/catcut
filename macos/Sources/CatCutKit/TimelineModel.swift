@@ -412,9 +412,12 @@ public struct TimelineDocument: Codable, Equatable {
         // Capture anchored clips' absolute positions BEFORE the anchor is
         // removed: once it is gone the anchor lookup falls back to the
         // connected clip's own start (0) and the held position is lost.
-        let orphanedStarts: [(clip: S2Clip, start: Double)] = connectedClips
-            .filter { $0.anchorClipId == id }
-            .map { ($0.clip, $0.absoluteStart(in: self)) }
+        // (Computed into a plain dictionary so the removeAll closure below
+        // never touches self — Swift's exclusivity rule.)
+        var orphanedStarts: [UUID: Double] = [:]
+        for connected in connectedClips where connected.anchorClipId == id {
+            orphanedStarts[connected.clip.id] = connected.absoluteStart(in: self)
+        }
         let removedDuration = ripple ? clip.durationSeconds : 0
         mainStoryline.remove(at: index)
         if ripple {
@@ -427,7 +430,7 @@ public struct TimelineDocument: Codable, Equatable {
         connectedClips.removeAll { connected in
             guard connected.anchorClipId == id else { return false }
             var held = connected.clip
-            held.startSeconds = orphanedStarts.first { $0.clip.id == connected.clip.id }?.start ?? connected.absoluteStart(in: self)
+            held.startSeconds = orphanedStarts[connected.clip.id] ?? connected.clip.startSeconds
             orphaned.append(held)
             return true
         }
