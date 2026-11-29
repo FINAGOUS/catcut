@@ -354,10 +354,13 @@ final class AudioSubtitleExportTests: XCTestCase {
         // (addEcho appends exactly one delay of tail: 48000..<60000).
         let tail = Array(echoed[48000..<60000])
         XCTAssertGreaterThan(rmsDb(tail), -40, "echo tail must be audible after the tone ends")
-        // Tremolo: alternating 50 ms windows differ by >3 dB.
+        // Tremolo (5 Hz, period 0.2 s): windows half a period apart
+        // differ by >3 dB. Adjacent 50 ms windows are symmetric around
+        // the sine peak and have identical RMS — that comparison
+        // measures nothing (it read 2e-14 dB).
         let tremolo = VoiceChanger.addTremolo(samples, sampleRate: 48000, rateHz: 5, depth: 1.0)
         let even = windowRMS(tremolo, from: 0.0, to: 0.05)
-        let odd = windowRMS(tremolo, from: 0.05, to: 0.10)
+        let odd = windowRMS(tremolo, from: 0.10, to: 0.15)
         XCTAssertGreaterThan(abs(even - odd), 3, "tremolo must modulate amplitude by >3 dB between windows")
     }
 
