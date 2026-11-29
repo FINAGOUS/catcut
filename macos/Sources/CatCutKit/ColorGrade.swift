@@ -1855,7 +1855,10 @@ public struct StabilizationSample: Codable, Equatable {
 /// Returns the smoothed samples (same times).
 public func smoothTrajectory(_ samples: [StabilizationSample], smoothing: Double) -> [StabilizationSample] {
     guard !samples.isEmpty else { return [] }
-    let a = clamp01(smoothing)
+    // `smoothing` is how much smoothing: 1 = fully smoothed (output
+    // barely moves), 0 = raw passthrough. The EMA step is therefore
+    // (1 - smoothing), not smoothing itself.
+    let a = 1 - clamp01(smoothing)
     var out: [StabilizationSample] = []
     var sx = samples[0].x, sy = samples[0].y
     for s in samples {
@@ -1905,7 +1908,7 @@ public func detectEquirectangular(width: Int, height: Int) -> EquirectDetection 
     guard width > 0, height > 0 else { return .none }
     let aspect = Double(width) / Double(height)
     if abs(aspect - 2.0) < 0.02 { return .certain }
-    if abs(aspect - 2.0) < 0.1 { return .likely }
+    if abs(aspect - 2.0) <= 0.1 + 1e-9 { return .likely } // epsilon: 1900/1000 reads 0.10000000000000009
     return .none
 }
 
