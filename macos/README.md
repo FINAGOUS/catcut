@@ -1,4 +1,4 @@
-# CatCut macOS — native rewrite (S5 recording)
+# CatCut macOS — native rewrite (S6 AI automation)
 
 Swift + SwiftUI/AppKit + AVFoundation + VideoToolbox + Metal + Core Audio.
 Zero third-party dependencies. macOS 14+, arm64. No decompiling, no copied
@@ -29,7 +29,9 @@ macos/
       NativeBuffer.swift         Stride-derived native buffers (MemoryLayout<T>.stride)
       Recording.swift            ScreenCaptureKit recording (display/window/region, camera PiP overlay, mic + system audio, pause/resume, markers, per-recording diagnostics)
       RecordingPanels.swift      Recording panel + view model (source picker, start/pause/stop, live marker button, elapsed time, insert into timeline)
-  Tests/CatCutTests/             ProjectModelTests / DockingTests / NativeBufferTests / RecordingTests
+      AIAutomation.swift         AI automation engine (scene split, voice/music classification, subject tracking, 9:16 reframe, frame interpolation, Lanczos upscale + honest model-missing error, script-to-video, object tracking, clone effect, silence removal, Morph Cut)
+      AIPanels.swift             AI automation panel + view model, wired into the docking shell
+  Tests/CatCutTests/             ProjectModelTests / DockingTests / NativeBufferTests / RecordingTests / AIAutomationTests
 ```
 
 ## Project format (.catcut v1, shared with v2)
@@ -84,7 +86,21 @@ system audio, pause/resume with gapless output timestamps, tap-to-mark
 markers onto the timeline, a per-recording diagnostics JSON next to
 each file, and a recording panel wired into the docking shell;
 recordings import through the S1 media pipeline (probe + proxy +
-thumbnail + waveform). Still to come: S6 AI, S7 final regression.
+thumbnail + waveform). S6 AI automation is done: scene split (frame
+difference, threshold default 0.4), voice/music/silence classification
+(local heuristics — low confidence is labelled unknown, never guessed),
+subject tracking from the S3 Vision person mask (lost frames marked
+lost), 9:16 reframe + follow camera (zoom 1.0–1.35, no push-in during
+silence), block-motion-compensated frame interpolation 24→60 fps
+(honestly labelled below Adobe quality), Lanczos video upscale to
+1080p/4K (no AI super-resolution model is bundled — requesting one
+errors honestly instead of faking it), script-to-video assembly
+(templates + beat snap), colour-centroid / NCC object tracking (lost
+frames marked lost), clone effect (fixed-mask split-screen), one-click
+silence removal / 0.3x compress (subtitles, markers and clips shift;
+beat points do NOT shift — the panel warns to re-detect beats), and
+Morph Cut (interpolated jump-cut transition, preview stays a hard cut,
+effect on export only). Still to come: S7 final regression.
 
 ## CI
 
