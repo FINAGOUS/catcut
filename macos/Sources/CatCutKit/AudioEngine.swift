@@ -537,7 +537,7 @@ public enum LoudnessMeter {
 /// downward expander on 10 ms blocks below `thresholdDb`. Strength
 /// 0…1 scales the attenuation. Default OFF — the chain only runs it
 /// when the clip/role explicitly enables it.
-public struct DenoiseSettings: Codable, Equatable {
+public struct AudioDenoiseSettings: Codable, Equatable {
     public var enabled: Bool = false
     public var strength: Double = 0.7
     public var thresholdDb: Double = -40
@@ -550,7 +550,7 @@ public struct DenoiseSettings: Codable, Equatable {
 }
 
 public enum Denoiser {
-    public static func process(_ samples: [Float], sampleRate: Double, settings: DenoiseSettings) -> [Float] {
+    public static func process(_ samples: [Float], sampleRate: Double, settings: AudioDenoiseSettings) -> [Float] {
         guard settings.enabled, !samples.isEmpty else { return samples }
         var hp = Biquad.highPass(frequency: 80, sampleRate: sampleRate)
         var out = hp.process(samples)
@@ -736,25 +736,25 @@ public enum AudioType: String, Codable, CaseIterable {
                     EQBand(kind: .peaking, frequency: 3000, gainDb: 3, q: 1.0),
                 ]),
                 compressor: CompressorSettings(thresholdDb: -20, ratio: 3, attackSeconds: 0.005, releaseSeconds: 0.15, makeupDb: 2),
-                denoise: DenoiseSettings(enabled: true, strength: 0.7, thresholdDb: -40),
+                denoise: AudioDenoiseSettings(enabled: true, strength: 0.7, thresholdDb: -40),
                 loudnessTargetLufs: -16)
         case .music:
             return AudioTypePreset(
                 eq: EQSettings(bands: []),
                 compressor: CompressorSettings(thresholdDb: -14, ratio: 2, attackSeconds: 0.01, releaseSeconds: 0.2, makeupDb: 0),
-                denoise: DenoiseSettings(enabled: false),
+                denoise: AudioDenoiseSettings(enabled: false),
                 loudnessTargetLufs: -14)
         case .effects:
             return AudioTypePreset(
                 eq: EQSettings(bands: [EQBand(kind: .highPass, frequency: 100)]),
                 compressor: CompressorSettings(thresholdDb: -18, ratio: 4, attackSeconds: 0.003, releaseSeconds: 0.1, makeupDb: 0),
-                denoise: DenoiseSettings(enabled: false),
+                denoise: AudioDenoiseSettings(enabled: false),
                 loudnessTargetLufs: -16)
         case .ambience:
             return AudioTypePreset(
                 eq: EQSettings(bands: [EQBand(kind: .lowPass, frequency: 8000)]),
                 compressor: CompressorSettings(thresholdDb: -24, ratio: 2, attackSeconds: 0.02, releaseSeconds: 0.3, makeupDb: 0),
-                denoise: DenoiseSettings(enabled: false),
+                denoise: AudioDenoiseSettings(enabled: false),
                 loudnessTargetLufs: -18)
         }
     }
@@ -763,10 +763,10 @@ public enum AudioType: String, Codable, CaseIterable {
 public struct AudioTypePreset: Equatable {
     public var eq: EQSettings
     public var compressor: CompressorSettings
-    public var denoise: DenoiseSettings
+    public var denoise: AudioDenoiseSettings
     public var loudnessTargetLufs: Double
 
-    public init(eq: EQSettings, compressor: CompressorSettings, denoise: DenoiseSettings, loudnessTargetLufs: Double) {
+    public init(eq: EQSettings, compressor: CompressorSettings, denoise: AudioDenoiseSettings, loudnessTargetLufs: Double) {
         self.eq = eq
         self.compressor = compressor
         self.denoise = denoise
@@ -1338,7 +1338,7 @@ public struct ClipAudioSettings: Codable, Equatable {
     public var gainDb: Double = 0
     public var eq: EQSettings? = nil
     public var compressor: CompressorSettings? = nil
-    public var denoise: DenoiseSettings? = nil
+    public var denoise: AudioDenoiseSettings? = nil
     public var voice: VoiceSettings? = nil
     public var volumeEnvelope: VolumeEnvelope? = nil
     public var fades: FadeSettings? = nil
@@ -1355,7 +1355,7 @@ public struct ClipAudioSettings: Codable, Equatable {
         gainDb = min(30, max(-30, c.decodeOrDefault(Double.self, forKey: .gainDb, default: 0)))
         eq = try c.decodeIfPresent(EQSettings.self, forKey: .eq)
         compressor = try c.decodeIfPresent(CompressorSettings.self, forKey: .compressor)
-        denoise = try c.decodeIfPresent(DenoiseSettings.self, forKey: .denoise)
+        denoise = try c.decodeIfPresent(AudioDenoiseSettings.self, forKey: .denoise)
         voice = try c.decodeIfPresent(VoiceSettings.self, forKey: .voice)
         volumeEnvelope = try c.decodeIfPresent(VolumeEnvelope.self, forKey: .volumeEnvelope)
         fades = try c.decodeIfPresent(FadeSettings.self, forKey: .fades)
@@ -1376,7 +1376,7 @@ public struct ClipAudioSettings: Codable, Equatable {
             let g = dbToGain(gainDb)
             out = out.map { Float(Double($0) * g) }
         }
-        if let envelope { out = envelope.apply(to: out, sampleRate: sampleRate) }
+        if let volumeEnvelope { out = volumeEnvelope.apply(to: out, sampleRate: sampleRate) }
         if let fades { out = fades.apply(to: out, sampleRate: sampleRate) }
         return out
     }
