@@ -123,6 +123,8 @@ private struct MediaLibraryContentView: View {
                     }
                 }
             }
+            Divider()
+            CachePanelView(library: library)
             Spacer()
         }
         .onAppear { viewModel.refreshMetadataDraft() }
@@ -720,6 +722,18 @@ public struct TimelinePanelView: View {
     @EnvironmentObject var docking: DockingManager
     @EnvironmentObject var timeline: TimelineViewModel
     public init() {}
+    @State private var showBeatSpeed = false
+
+    /// The selected clip's original media file, for beat detection.
+    /// Same lookup the timeline renderer uses (`docking.mediaLibrary`
+    /// + `originalURL(for:)`).
+    private var beatSpeedMediaURL: URL? {
+        guard let clip = timeline.selectedClip ?? timeline.document.mainStoryline.first,
+              let mediaId = clip.mediaId,
+              let library = docking.mediaLibrary,
+              let item = library.items.first(where: { $0.id == mediaId }) else { return nil }
+        return library.originalURL(for: item)
+    }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -745,6 +759,10 @@ public struct TimelinePanelView: View {
                     .disabled(timeline.selectedClipID == nil)
                     .help("Generate scale keyframes on the selected clip from the subtitle cues (emphasis zooms in, pauses ease back to 1.0)")
                     .buttonStyle(.bordered).controlSize(.small)
+                Button("Beat Speed") { showBeatSpeed = true }
+                    .buttonStyle(.bordered).controlSize(.small)
+                    .disabled(timeline.selectedClipID == nil)
+                    .help("Apply alternating fast/slow speed, one rate per beat, to the selected clip.")
                 Button("Render") { startBackgroundRender() }
                     .buttonStyle(.bordered).controlSize(.small)
                     .disabled(timeline.document.durationSeconds <= 0)
@@ -787,6 +805,14 @@ public struct TimelinePanelView: View {
         }
         .padding(12)
         .onAppear { timeline.startAltKeyMonitor(); timeline.startShortcutMonitor() }
+        .sheet(isPresented: $showBeatSpeed) {
+            BeatSpeedView(
+                document: timeline.document,
+                selectedClipID: timeline.selectedClipID,
+                grid: nil,
+                mediaURL: beatSpeedMediaURL
+            ) { updated in timeline.document = updated }
+        }
     }
 
     // MARK: S8 background render trigger (explicit user action)
