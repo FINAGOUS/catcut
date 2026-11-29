@@ -106,24 +106,94 @@ public enum ImportFailure: Error, LocalizedError {
 
 // MARK: - Prober
 
+/// Resume-once holder for a probe load. The load task and the timeout task
+/// race; the first result wins and the other is discarded, so the
+/// continuation is resumed exactly once.
+private final class TimeoutResumeBox<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<T?, Never>?
+    private var hasPending = false
+    private var pendingValue: T?
+    private var done = false
+
+    func setContinuation(_ continuation: CheckedContinuation<T?, Never>) {
+        var deliver: T?
+        var shouldDeliver = false
+        lock.lock()
+        if hasPending {
+            deliver = pendingValue
+            shouldDeliver = true
+        } else {
+            self.continuation = continuation
+        }
+        lock.unlock()
+        if shouldDeliver {
+            continuation.resume(returning: deliver)
+        }
+    }
+
+    func resume(returning value: T?) {
+        var toResume: CheckedContinuation<T?, Never>?
+        lock.lock()
+        if done {
+            lock.unlock()
+            return
+        }
+        done = true
+        if let continuation {
+            toResume = continuation
+            self.continuation = nil
+        } else {
+            hasPending = true
+            pendingValue = value
+        }
+        lock.unlock()
+        toResume?.resume(returning: value)
+    }
+}
+
 public enum MediaProber {
+    /// Runs an AVFoundation property load with a hard deadline (default
+    /// 10 s). `AVAsset.load` can stall indefinitely on malformed files;
+    /// without this, probing a corrupt file would hang the caller forever
+    /// (this hung CI for 5+ min on a 4 KB random-bytes file). Returns nil
+    /// on timeout or on load error.
+    private static func loadWithTimeout<T>(
+        seconds: Double = 10,
+        _ operation: @escaping () async throws -> T
+    ) async -> T? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<T?, Never>) in
+            let box = TimeoutResumeBox<T>()
+            box.setContinuation(continuation)
+            let work = Task {
+                let value = try? await operation()
+                box.resume(returning: value)
+            }
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                work.cancel()
+                box.resume(returning: nil)
+            }
+        }
+    }
+
     /// Probes a media file. Never throws; missing values become
     /// estimates/defaults and are recorded in `warnings`.
     public static func probe(url: URL) async -> ProbeResult {
         var result = ProbeResult()
         let asset = AVAsset(url: url)
 
-        let videoTracks = (try? await asset.loadTracks(withMediaType: .video)) ?? []
-        let audioTracks = (try? await asset.loadTracks(withMediaType: .audio)) ?? []
+        let videoTracks = await loadWithTimeout { try await asset.loadTracks(withMediaType: .video) } ?? []
+        let audioTracks = await loadWithTimeout { try await asset.loadTracks(withMediaType: .audio) } ?? []
         result.hasVideo = !videoTracks.isEmpty
         result.hasAudio = !audioTracks.isEmpty
 
         // Duration: container first, then track time range, then 0 + warning.
-        if let duration = try? await asset.load(.duration),
+        if let duration = await loadWithTimeout({ try await asset.load(.duration) }),
            duration.isNumeric, CMTimeGetSeconds(duration) > 0 {
             result.durationSeconds = CMTimeGetSeconds(duration)
         } else if let track = videoTracks.first ?? audioTracks.first,
-                  let range = try? await track.load(.timeRange),
+                  let range = await loadWithTimeout({ try await track.load(.timeRange) }),
                   range.duration.isNumeric, CMTimeGetSeconds(range.duration) > 0 {
             result.durationSeconds = CMTimeGetSeconds(range.duration)
             result.warnings.append("Duration missing from container; estimated from track time range.")
@@ -132,19 +202,19 @@ public enum MediaProber {
         }
 
         if let track = videoTracks.first {
-            if let size = try? await track.load(.naturalSize), size.width > 0, size.height > 0 {
+            if let size = await loadWithTimeout({ try await track.load(.naturalSize) }), size.width > 0, size.height > 0 {
                 result.width = Int(size.width)
                 result.height = Int(size.height)
             } else {
                 result.warnings.append("Video dimensions unknown.")
             }
-            if let fps = try? await track.load(.nominalFrameRate), fps > 0 {
+            if let fps = await loadWithTimeout({ try await track.load(.nominalFrameRate) }), fps > 0 {
                 result.frameRate = Double(fps)
             } else {
                 result.frameRate = 30
                 result.warnings.append("Frame rate unknown; defaulted to 30 fps.")
             }
-            if let descriptions = try? await track.load(.formatDescriptions),
+            if let descriptions = await loadWithTimeout({ try await track.load(.formatDescriptions) }),
                let desc = descriptions.first {
                 result.videoCodec = fourCCString(CMFormatDescriptionGetMediaSubType(desc))
                 if let depth = CMFormatDescriptionGetExtension(
@@ -168,7 +238,7 @@ public enum MediaProber {
         }
 
         if let track = audioTracks.first,
-           let descriptions = try? await track.load(.formatDescriptions),
+           let descriptions = await loadWithTimeout({ try await track.load(.formatDescriptions) }),
            let desc = descriptions.first {
             result.audioCodec = fourCCString(CMFormatDescriptionGetMediaSubType(desc))
         }
