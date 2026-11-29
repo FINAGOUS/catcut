@@ -316,13 +316,15 @@ final class RecordingTests: XCTestCase {
         _ = try await startEngine(engine, config: recordingConfig())
         // Coordinate on emitted frames, not wall time: the runner's
         // throttled vCPU delivers ~11 fps, not 30.
-        XCTAssertTrue(await source.waitUntilEmitted(36), "synthetic source must emit 36 frames")
+        let emitted36 = await source.waitUntilEmitted(36)
+        XCTAssertTrue(emitted36, "synthetic source must emit 36 frames")
         let marker = try engine.mark(label: "Intro")
         let elapsedAtMark = engine.sessionSnapshot.elapsedSeconds
         XCTAssertEqual(marker.timeSeconds, elapsedAtMark, accuracy: 0.1,
                        "the marker must be stamped at the elapsed time when it was tapped")
         XCTAssertGreaterThan(marker.timeSeconds, 0.2, "marker must be stamped after recording starts")
-        XCTAssertTrue(await source.waitUntilEmitted(45), "synthetic source must emit 45 frames")
+        let emitted45 = await source.waitUntilEmitted(45)
+        XCTAssertTrue(emitted45, "synthetic source must emit 45 frames")
         let result = try await stopEngine(engine)
         XCTAssertTrue(FileManager.default.fileExists(atPath: result.outputURL.path),
                       "the recording file must exist after stop")
@@ -360,14 +362,17 @@ final class RecordingTests: XCTestCase {
         let source = SyntheticFrameSource()
         let engine = RecordingEngine(frameSource: source)
         _ = try await startEngine(engine, config: recordingConfig())
-        XCTAssertTrue(await source.waitUntilEmitted(21), "synthetic source must emit 21 frames")
+        let emitted21 = await source.waitUntilEmitted(21)
+        XCTAssertTrue(emitted21, "synthetic source must emit 21 frames")
         try engine.pause()
         XCTAssertEqual(engine.sessionSnapshot.state, .paused)
         // Frames keep arriving while paused; the engine must skip them.
-        XCTAssertTrue(await source.waitUntilEmitted(39), "synthetic source must emit 18 frames during the pause")
+        let emitted39 = await source.waitUntilEmitted(39)
+        XCTAssertTrue(emitted39, "synthetic source must emit 18 frames during the pause")
         try engine.resume()
         XCTAssertEqual(engine.sessionSnapshot.state, .recording)
-        XCTAssertTrue(await source.waitUntilEmitted(60), "synthetic source must emit 21 frames after resume")
+        let emitted60 = await source.waitUntilEmitted(60)
+        XCTAssertTrue(emitted60, "synthetic source must emit 21 frames after resume")
         let result = try await stopEngine(engine)
         print("S5 pause capture: \(result.diagnostics.summaryLine)")
         // 42 frames of active recording (21 + 21); the 18 paused frames
@@ -391,9 +396,11 @@ final class RecordingTests: XCTestCase {
         let source = SyntheticFrameSource()
         let engine = RecordingEngine(frameSource: source)
         _ = try await startEngine(engine, config: recordingConfig())
-        XCTAssertTrue(await source.waitUntilEmitted(30), "synthetic source must emit 30 frames")
+        let emitted30 = await source.waitUntilEmitted(30)
+        XCTAssertTrue(emitted30, "synthetic source must emit 30 frames")
         _ = try engine.mark(label: "Intro")
-        XCTAssertTrue(await source.waitUntilEmitted(39), "synthetic source must emit 9 more frames")
+        let emitted39 = await source.waitUntilEmitted(39)
+        XCTAssertTrue(emitted39, "synthetic source must emit 9 more frames")
         let result = try await stopEngine(engine)
         // Import via the S1 pipeline.
         let (item, _) = try await MediaImporter.importFile(url: result.outputURL)
