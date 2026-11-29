@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import Combine
 import CoreGraphics
 import CoreMedia
@@ -47,7 +48,7 @@ public enum ExportError: Error, LocalizedError {
     }
 }
 
-public enum ExportCodec: String, Codable, CaseIterable {
+public enum ExportCodec: String, Codable, CaseIterable, Hashable {
     case h264, hevc, proRes
 
     public var avCodec: AVVideoCodecType {
@@ -67,7 +68,7 @@ public enum ExportCodec: String, Codable, CaseIterable {
     }
 }
 
-public enum ExportContainer: String, Codable {
+public enum ExportContainer: String, Codable, Hashable {
     case mp4, mov
 
     public var fileType: AVFileType {
@@ -87,7 +88,7 @@ public enum ExportContainer: String, Codable {
 
 /// Bitrate tiers: low / recommended / high are fractions of a
 /// resolution-derived baseline; custom is an explicit bitrate.
-public enum BitrateTier: Codable, Equatable {
+public enum BitrateTier: Codable, Equatable, Hashable {
     case low, recommended, high
     case custom(bitsPerSecond: Int)
 
@@ -125,7 +126,7 @@ public enum BitrateTier: Codable, Equatable {
 /// One export preset. `isPseudoHDR` is set only on the HDR preset and
 /// is surfaced in the UI: the dynamic range does not increase, the
 /// file is just tagged PQ/BT.2020 10-bit.
-public struct ExportPreset: Codable, Equatable {
+public struct ExportPreset: Codable, Equatable, Hashable {
     public var id: String
     public var name: String
     public var width: Int
