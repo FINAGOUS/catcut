@@ -596,7 +596,9 @@ final class AIAutomationTests: XCTestCase {
         XCTAssertEqual(Int(frames[0][0]), 112, accuracy: 2, "first interpolated frame sits at alpha 0.25")
         XCTAssertEqual(Int(frames[2][0]), 137, accuracy: 2, "last interpolated frame sits at alpha 0.75")
         XCTAssertTrue(MorphCut.qualityNote.contains("below Adobe"))
-        XCTAssertTrue(MorphCut.previewIsHardCut)
+        // S7: Morph Cut is wired into the shared render path, so preview now
+        // blends (FrameEvaluator.morph + FrameInterpolator) instead of hard-cutting.
+        XCTAssertFalse(MorphCut.previewIsHardCut)
     }
 
     func testMorphCutValidation() throws {
