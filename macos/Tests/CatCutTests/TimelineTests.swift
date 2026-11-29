@@ -214,7 +214,7 @@ final class TimelineTests: XCTestCase {
         XCTAssertTrue(document.connectedClips.isEmpty)
         let held = document.secondaryStorylines.flatMap(\.clips).first { $0.id == bRoll.id }
         XCTAssertNotNil(held)
-        XCTAssertEqual(held?.startSeconds, 2.5, accuracy: 1e-9)
+        XCTAssertEqual(held?.startSeconds ?? -1, 2.5, accuracy: 1e-9)
     }
 
     func testDeleteMainDisconnectsAnchoredClips() throws {
@@ -227,7 +227,7 @@ final class TimelineTests: XCTestCase {
         // The anchored clip holds its absolute position (1.0s) instead of vanishing.
         let held = document.secondaryStorylines.flatMap(\.clips).first { $0.id == bRoll.id }
         XCTAssertNotNil(held)
-        XCTAssertEqual(held?.startSeconds, 1.0, accuracy: 1e-9)
+        XCTAssertEqual(held?.startSeconds ?? -1, 1.0, accuracy: 1e-9)
     }
 
     func testRoleCustomAddRemove() throws {
@@ -358,7 +358,7 @@ final class TimelineTests: XCTestCase {
         XCTAssertEqual(blend.toOpacity, 0, accuracy: 1e-9)
         XCTAssertNotNil(blend.dipColor)
         let white = TransitionEvaluator.blend(kind: .fadeToWhite, progress: 0.5)
-        XCTAssertEqual(white.dipColor?.r, 1.0, accuracy: 1e-9)
+        XCTAssertEqual(white.dipColor?.r ?? -1, 1.0, accuracy: 1e-9)
     }
 
     func testTransitionRejectsNonAdjacent() throws {
@@ -556,7 +556,7 @@ final class TimelineTests: XCTestCase {
         let target = document.mainStoryline[1]
         XCTAssertEqual(target.speed.rate, 0.5, accuracy: 1e-9)
         XCTAssertEqual(target.keyframes.count, 1)
-        XCTAssertEqual(target.adjustment?.brightness, 0.2, accuracy: 1e-9)
+        XCTAssertEqual(target.adjustment?.brightness ?? -1, 0.2, accuracy: 1e-9)
         // Source unchanged.
         XCTAssertEqual(document.mainStoryline[0].speed.rate, 0.5, accuracy: 1e-9)
     }
@@ -569,7 +569,7 @@ final class TimelineTests: XCTestCase {
         let inside = FrameEvaluator.evaluate(document, at: 2)
         XCTAssertEqual(inside.activeAdjustments.count, 1)
         XCTAssertEqual(inside.activeAdjustments[0].brightness, 0.5, accuracy: 1e-9)
-        XCTAssertEqual(inside.layers[0].adjustment?.brightness, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(inside.layers[0].adjustment?.brightness ?? -1, 0.5, accuracy: 1e-9)
         let outside = FrameEvaluator.evaluate(document, at: 0.5)
         XCTAssertTrue(outside.activeAdjustments.isEmpty)
     }
@@ -751,10 +751,10 @@ final class TimelineTests: XCTestCase {
         let layer = scene.layers[0]
         XCTAssertEqual(layer.mediaId, blue)
         XCTAssertNotNil(layer.transition)
-        XCTAssertEqual(layer.transition?.blend.progress, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(layer.transition?.blend.progress ?? -1, 0.5, accuracy: 1e-9)
         XCTAssertEqual(layer.transition?.otherMediaId, red)
         // Crossfade draws the outgoing clip opaque.
-        XCTAssertEqual(layer.transition?.otherOpacity, 1.0, accuracy: 1e-9)
+        XCTAssertEqual(layer.transition?.otherOpacity ?? -1, 1.0, accuracy: 1e-9)
     }
 
     func testEvaluateConnectedClipPosition() throws {
