@@ -431,7 +431,9 @@ public struct AIAutomationPanelView: View {
                         Button("Classify audio (2 s segments)") { Task { await viewModel.classifyAudio() } }
                             .disabled(viewModel.isRunning)
                         if !viewModel.classifications.isEmpty {
-                            Text(viewModel.classifications.map { "\($0.classification.label.rawValue) (\($0.classification.confidence * 100, specifier: "%.0f")%)" }.joined(separator: ", "))
+                            Text(viewModel.classifications.map { item in
+                                "\(item.classification.label.rawValue) (\(String(format: "%.0f", item.classification.confidence * 100))%)"
+                            }.joined(separator: ", "))
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Text("Local heuristics only. Low confidence → unknown, never a forced guess.")
@@ -508,7 +510,7 @@ public struct AIAutomationPanelView: View {
                     section("Silence removal") {
                         HStack {
                             Text("Threshold")
-                            Slider(value: $viewModel.silenceThresholdDb, in: -60...-30, step: 5)
+                            Slider(value: $viewModel.silenceThresholdDb, in: (-60)...(-30), step: 5)
                             Text("\(Int(viewModel.silenceThresholdDb)) dB").monospacedDigit()
                         }
                         Picker("Mode", selection: Binding(
