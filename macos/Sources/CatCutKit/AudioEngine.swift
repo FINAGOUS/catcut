@@ -1183,12 +1183,15 @@ public enum AudioAligner {
         guard !reference.isEmpty, !other.isEmpty else {
             return Result(offsetSeconds: 0, confidence: 0, reliable: false)
         }
-        // Coarse: 10 ms RMS envelopes, MEAN-REMOVED normalised
-        // cross-correlation over +/-2 s. Mean removal is essential: the
+        // Coarse: 10 ms RMS envelopes, FIRST-DIFFERENCED, normalised
+        // cross-correlation over +/-2 s. Differencing is essential: the
         // RMS envelope of stationary noise is near-constant, so a raw
-        // dot product is ~1 at every lag and cannot discriminate at all
-        // (the old code reported confidence 0.9997 for uncorrelated
-        // noise). After mean removal only the fluctuations correlate.
+        // dot product is ~1 at every lag; and a global-mean removal
+        // turns a shifted copy's zero prefix/suffix into a huge step
+        // that correlates spuriously (that version picked lag -110 bins
+        // for a +0.5 s shift). Differencing kills the constant and
+        // reduces the step to a single-bin spike whose energy only
+        // enters the denominator.
         let envWindow = max(1, Int(0.01 * sampleRate))
         func envelope(_ s: [Float]) -> [Double] {
             var out: [Double] = []
@@ -1202,12 +1205,13 @@ public enum AudioAligner {
             }
             return out
         }
-        func meanRemoved(_ e: [Double]) -> [Double] {
-            let m = e.reduce(0, +) / Double(max(1, e.count))
-            return e.map { $0 - m }
+        func envelopeDiff(_ s: [Float]) -> [Double] {
+            let e = envelope(s)
+            guard e.count > 1 else { return [] }
+            return (0..<(e.count - 1)).map { e[$0 + 1] - e[$0] }
         }
-        let refEnv = meanRemoved(envelope(reference))
-        let otherEnv = meanRemoved(envelope(other))
+        let refEnv = envelopeDiff(reference)
+        let otherEnv = envelopeDiff(other)
         let refEnvEnergy = refEnv.reduce(0) { $0 + $1 * $1 }
         let otherEnvEnergy = otherEnv.reduce(0) { $0 + $1 * $1 }
         let maxLagBins = Int(2.0 / 0.01)
