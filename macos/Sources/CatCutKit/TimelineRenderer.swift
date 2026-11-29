@@ -435,7 +435,7 @@ public final class MetalTimelineRenderer {
 
         if let transition = layer.transition {
             try drawTransitionedLayer(
-                texture: texture, layer: layer, transition: transition,
+                incomingTexture: texture, layer: layer, transition: transition,
                 encoder: encoder, canvasSize: canvasSize, frameSource: frameSource)
             return
         }
@@ -446,7 +446,7 @@ public final class MetalTimelineRenderer {
     }
 
     private func drawTransitionedLayer(
-        texture: MTLTexture,
+        incomingTexture: MTLTexture,
         layer: SceneLayer,
         transition: SceneTransitionState,
         encoder: MTLRenderCommandEncoder,
@@ -466,12 +466,12 @@ public final class MetalTimelineRenderer {
         switch transition.kind {
         case .dissolve:
             drawTexturedQuad(
-                texture: texture, rect: layer.rect, rotationDegrees: layer.rotationDegrees,
+                texture: incomingTexture, rect: layer.rect, rotationDegrees: layer.rotationDegrees,
                 opacity: Float(layer.opacity), effectKind: 0, effectProgress: 0,
                 encoder: encoder, canvasSize: canvasSize)
         case .wipeLeft, .wipeRight:
             drawTexturedQuad(
-                texture: texture, rect: layer.rect, rotationDegrees: 0,
+                texture: incomingTexture, rect: layer.rect, rotationDegrees: 0,
                 opacity: Float(layer.opacity),
                 effectKind: transition.kind == .wipeLeft ? 1 : 2,
                 effectProgress: Float(blend.progress),
@@ -480,12 +480,12 @@ public final class MetalTimelineRenderer {
             var slid = layer.rect
             slid.origin.x += (1 - blend.progress) * layer.rect.width
             drawTexturedQuad(
-                texture: texture, rect: slid, rotationDegrees: 0,
+                texture: incomingTexture, rect: slid, rotationDegrees: 0,
                 opacity: Float(layer.opacity), effectKind: 0, effectProgress: 0,
                 encoder: encoder, canvasSize: canvasSize)
         case .circleOpen:
             drawTexturedQuad(
-                texture: texture, rect: layer.rect, rotationDegrees: 0,
+                texture: incomingTexture, rect: layer.rect, rotationDegrees: 0,
                 opacity: Float(layer.opacity), effectKind: 3,
                 effectProgress: Float(blend.progress),
                 encoder: encoder, canvasSize: canvasSize)
@@ -496,7 +496,7 @@ public final class MetalTimelineRenderer {
                     rect: layer.rect, encoder: encoder, canvasSize: canvasSize)
             }
             drawTexturedQuad(
-                texture: texture, rect: layer.rect, rotationDegrees: layer.rotationDegrees,
+                texture: incomingTexture, rect: layer.rect, rotationDegrees: layer.rotationDegrees,
                 opacity: Float(layer.opacity), effectKind: 0, effectProgress: 0,
                 encoder: encoder, canvasSize: canvasSize)
         }
