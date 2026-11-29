@@ -123,6 +123,19 @@ public struct MediaItem: Codable, Equatable {
     public var fileHash: String?
     /// Small assets may be embedded instead of referenced.
     public var embedded: Bool = false
+    // S1 media-pipeline fields (all optional/defaulted; v1 format unchanged).
+    /// Warnings recorded at probe time (missing metadata, estimates used).
+    public var probeWarnings: [String] = []
+    /// Proxy tier used for this item ("720p" / "540p"), nil if no proxy yet.
+    public var proxyTier: String? = nil
+    /// Absolute path of the generated proxy file, if any.
+    public var proxyPath: String? = nil
+    /// ProxyStatus.rawValue ("notStarted" / "generating" / "ready" / ...).
+    public var proxyStatusRaw: String = "notStarted"
+    public var thumbnailCached: Bool = false
+    public var waveformCached: Bool = false
+    /// Original path when this item came from a transcode.
+    public var transcodedFrom: String? = nil
 
     public init() {}
 
@@ -140,6 +153,13 @@ public struct MediaItem: Codable, Equatable {
         fileSize = try c.decodeIfPresent(Int64.self, forKey: .fileSize)
         fileHash = try c.decodeIfPresent(String.self, forKey: .fileHash)
         embedded = c.decodeOrDefault(Bool.self, forKey: .embedded, default: false)
+        probeWarnings = c.decodeOrDefault([String].self, forKey: .probeWarnings, default: [])
+        proxyTier = try c.decodeIfPresent(String.self, forKey: .proxyTier)
+        proxyPath = try c.decodeIfPresent(String.self, forKey: .proxyPath)
+        proxyStatusRaw = c.decodeOrDefault(String.self, forKey: .proxyStatusRaw, default: "notStarted")
+        thumbnailCached = c.decodeOrDefault(Bool.self, forKey: .thumbnailCached, default: false)
+        waveformCached = c.decodeOrDefault(Bool.self, forKey: .waveformCached, default: false)
+        transcodedFrom = try c.decodeIfPresent(String.self, forKey: .transcodedFrom)
     }
 
     /// Resolves `path` against the project directory for relative paths.
@@ -361,6 +381,8 @@ public final class ProjectStore {
     private static let knownMediaKeys: Set<String> = [
         "id", "name", "path", "kind", "durationSeconds", "width", "height",
         "frameRate", "codec", "fileSize", "fileHash", "embedded",
+        "probeWarnings", "proxyTier", "proxyPath", "proxyStatusRaw",
+        "thumbnailCached", "waveformCached", "transcodedFrom",
     ]
 
     public init() {}
