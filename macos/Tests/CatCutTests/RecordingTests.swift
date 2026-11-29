@@ -14,7 +14,9 @@ import XCTest
 // and skips on stall after retries; nothing here hangs CI.
 
 /// Generates solid NV12 frames at the configured frame rate, standing in
-/// for ScreenCaptureKit on a headless runner.
+/// for ScreenCaptureKit on a headless runner. The runner's throttled vCPU
+/// delivers these well below 30 fps (the S5 CI run showed ~11 fps), so
+/// tests coordinate on the emitted-frame COUNT, never on wall time.
 final class SyntheticFrameSource: RecordingFrameSource {
     var onVideoFrame: ((CVPixelBuffer, CMTime) -> Void)?
     var onAudioSampleBuffer: ((CMSampleBuffer) -> Void)?
@@ -23,6 +25,26 @@ final class SyntheticFrameSource: RecordingFrameSource {
     var captureSize = CGSize(width: 640, height: 360)
 
     private var task: Task<Void, Never>?
+    private let countLock = NSLock()
+    private var _emittedCount = 0
+
+    var emittedCount: Int {
+        countLock.lock()
+        defer { countLock.unlock() }
+        return _emittedCount
+    }
+
+    /// Waits until at least `count` frames have been handed to the engine.
+    /// Returns false on timeout (the source stalled — a test failure, not
+    /// a skip: the source is ours, not the runner's hardware).
+    func waitUntilEmitted(_ count: Int, timeoutSeconds: Double = 30) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeoutSeconds)
+        while emittedCount < count {
+            if Date() > deadline { return false }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        return true
+    }
 
     func start(with config: RecordingConfig) async throws {
         task = Task {
@@ -33,6 +55,9 @@ final class SyntheticFrameSource: RecordingFrameSource {
                     width: 640, height: 360,
                     pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange) {
                     onVideoFrame?(buffer, CMTime(value: CMTimeValue(index), timescale: 30))
+                    countLock.lock()
+                    _emittedCount += 1
+                    countLock.unlock()
                 }
                 index += 1
                 try? await Task.sleep(nanoseconds: intervalNanoseconds)
@@ -286,69 +311,89 @@ final class RecordingTests: XCTestCase {
     }
 
     func testScriptedCaptureWritesPlayableFile() async throws {
-        let engine = RecordingEngine(frameSource: SyntheticFrameSource())
+        let source = SyntheticFrameSource()
+        let engine = RecordingEngine(frameSource: source)
         _ = try await startEngine(engine, config: recordingConfig())
-        try await Task.sleep(nanoseconds: 1_200_000_000)
+        // Coordinate on emitted frames, not wall time: the runner's
+        // throttled vCPU delivers ~11 fps, not 30.
+        XCTAssertTrue(await source.waitUntilEmitted(36), "synthetic source must emit 36 frames")
         let marker = try engine.mark(label: "Intro")
+        let elapsedAtMark = engine.sessionSnapshot.elapsedSeconds
+        XCTAssertEqual(marker.timeSeconds, elapsedAtMark, accuracy: 0.1,
+                       "the marker must be stamped at the elapsed time when it was tapped")
         XCTAssertGreaterThan(marker.timeSeconds, 0.2, "marker must be stamped after recording starts")
-        XCTAssertLessThan(marker.timeSeconds, 2.0, "marker must be stamped near when it was tapped")
-        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertTrue(await source.waitUntilEmitted(45), "synthetic source must emit 45 frames")
         let result = try await stopEngine(engine)
         XCTAssertTrue(FileManager.default.fileExists(atPath: result.outputURL.path),
                       "the recording file must exist after stop")
         XCTAssertTrue(FileManager.default.fileExists(atPath: result.diagnosticsURL.path),
                       "the diagnostics file must sit next to the recording")
         let diagnostics = try RecordingDiagnostics.read(from: result.diagnosticsURL)
-        XCTAssertGreaterThanOrEqual(diagnostics.framesCaptured, 20,
-                                    "1.7 s at 30 fps must capture at least 20 frames")
+        print("S5 capture: \(diagnostics.summaryLine)")
+        XCTAssertGreaterThanOrEqual(diagnostics.framesCaptured, 40,
+                                    "45 emitted frames must almost all be captured")
+        XCTAssertLessThanOrEqual(diagnostics.framesCaptured, 48,
+                                 "no more frames may be captured than were emitted (plus a couple racing stop)")
         XCTAssertLessThanOrEqual(diagnostics.framesDropped, 2,
                                  "the software encoder must keep up with synthetic 640×360")
         XCTAssertEqual(diagnostics.markers.count, 1)
         XCTAssertEqual(diagnostics.markers[0].label, "Intro")
         XCTAssertEqual(diagnostics.width, 640)
         XCTAssertEqual(diagnostics.height, 360)
-        XCTAssertEqual(diagnostics.durationSeconds, diagnostics.markers[0].timeSeconds + 0.5, accuracy: 0.6,
-                       "diagnostics duration must cover the marker plus the trailing half second")
+        XCTAssertEqual(marker.timeSeconds, diagnostics.markers[0].timeSeconds, accuracy: 1e-9,
+                       "the diagnostics must record the same marker the engine returned")
         // The recording is ordinary media: the S1 pipeline probes it.
+        // File duration follows captured frames (45/30 = 1.5 s), NOT wall
+        // time — the runner delivers frames slowly, so the session's
+        // wall-clock elapsed time is longer than the file.
         let (item, probe) = try await MediaImporter.importFile(url: result.outputURL)
         XCTAssertTrue(probe.hasVideo, "the recording must probe as video")
         XCTAssertEqual(probe.videoCodec, "avc1", "recordings are H.264")
-        XCTAssertEqual(probe.durationSeconds, diagnostics.durationSeconds, accuracy: 0.35)
-        XCTAssertEqual(item.durationSeconds ?? 0, diagnostics.durationSeconds, accuracy: 0.35)
+        XCTAssertEqual(probe.durationSeconds, Double(diagnostics.framesCaptured) / 30.0, accuracy: 0.15,
+                       "file duration must equal captured frames at 30 fps")
+        XCTAssertEqual(item.durationSeconds ?? 0, probe.durationSeconds, accuracy: 0.05)
+        XCTAssertGreaterThanOrEqual(diagnostics.durationSeconds, probe.durationSeconds - 0.05,
+                                    "the session must run at least as long as the file it wrote")
     }
 
     func testScriptedCapturePauseExcludesPausedTime() async throws {
-        let engine = RecordingEngine(frameSource: SyntheticFrameSource())
+        let source = SyntheticFrameSource()
+        let engine = RecordingEngine(frameSource: source)
         _ = try await startEngine(engine, config: recordingConfig())
-        try await Task.sleep(nanoseconds: 700_000_000)
+        XCTAssertTrue(await source.waitUntilEmitted(21), "synthetic source must emit 21 frames")
         try engine.pause()
         XCTAssertEqual(engine.sessionSnapshot.state, .paused)
-        try await Task.sleep(nanoseconds: 600_000_000)
+        // Frames keep arriving while paused; the engine must skip them.
+        XCTAssertTrue(await source.waitUntilEmitted(39), "synthetic source must emit 18 frames during the pause")
         try engine.resume()
         XCTAssertEqual(engine.sessionSnapshot.state, .recording)
-        try await Task.sleep(nanoseconds: 700_000_000)
+        XCTAssertTrue(await source.waitUntilEmitted(60), "synthetic source must emit 21 frames after resume")
         let result = try await stopEngine(engine)
-        // ~1.4 s of active recording; the 0.6 s pause must not appear.
-        XCTAssertEqual(result.diagnostics.durationSeconds, 1.4, accuracy: 0.4)
-        XCTAssertGreaterThanOrEqual(result.diagnostics.framesCaptured, 25,
-                                    "1.4 s at 30 fps must capture at least 25 frames")
-        XCTAssertLessThanOrEqual(result.diagnostics.framesCaptured, 60,
-                                 "no more than 2 s worth of frames may be captured")
-        XCTAssertGreaterThan(result.diagnostics.framesSkippedWhilePaused, 0,
-                             "frames arriving during the pause must be counted as skipped")
+        print("S5 pause capture: \(result.diagnostics.summaryLine)")
+        // 42 frames of active recording (21 + 21); the 18 paused frames
+        // must not appear in the file.
+        XCTAssertGreaterThanOrEqual(result.diagnostics.framesCaptured, 35,
+                                    "42 active frames must almost all be captured")
+        XCTAssertLessThanOrEqual(result.diagnostics.framesCaptured, 45,
+                                 "paused frames must not be captured (plus a couple racing stop)")
+        XCTAssertGreaterThanOrEqual(result.diagnostics.framesSkippedWhilePaused, 10,
+                                    "frames arriving during the pause must be counted as skipped")
         let (_, probe) = try await MediaImporter.importFile(url: result.outputURL)
-        XCTAssertEqual(probe.durationSeconds, 1.4, accuracy: 0.4,
+        XCTAssertEqual(probe.durationSeconds, Double(result.diagnostics.framesCaptured) / 30.0, accuracy: 0.2,
                        "the recorded file must not contain the paused stretch")
+        XCTAssertEqual(probe.durationSeconds, 1.4, accuracy: 0.35,
+                       "42 active frames at 30 fps is a 1.4 s file")
     }
 
     // MARK: Recording → timeline → export chain
 
     func testRecordingToTimelineToExportChain() async throws {
-        let engine = RecordingEngine(frameSource: SyntheticFrameSource())
+        let source = SyntheticFrameSource()
+        let engine = RecordingEngine(frameSource: source)
         _ = try await startEngine(engine, config: recordingConfig())
-        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertTrue(await source.waitUntilEmitted(30), "synthetic source must emit 30 frames")
         _ = try engine.mark(label: "Intro")
-        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertTrue(await source.waitUntilEmitted(39), "synthetic source must emit 9 more frames")
         let result = try await stopEngine(engine)
         // Import via the S1 pipeline.
         let (item, _) = try await MediaImporter.importFile(url: result.outputURL)
