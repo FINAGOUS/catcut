@@ -16,7 +16,10 @@ final class TestMediaFactory {
     private static func waitUntilReady(_ input: AVAssetWriterInput) async -> Bool {
         let deadline = Date().addingTimeInterval(30)
         while !input.isReadyForMoreMediaData {
-            if Date() > deadline { return false }
+            if Date() > deadline {
+                print("FACTORY TIMEOUT: writer input (\(input.mediaType.rawValue)) not ready for 30s; giving up")
+                return false
+            }
             try? await Task.sleep(nanoseconds: 5_000_000)
         }
         return true
@@ -308,6 +311,23 @@ final class MediaPipelineTests: XCTestCase {
 
     func testProbeHEVC10Bit() async throws {
         let url = try await hevcURL()
+        // Diagnostic: dump the hvcC record bytes so the bit-depth offset
+        // can be verified against the real record (do not remove until
+        // bitDepth detection is confirmed on CI).
+        let asset = AVAsset(url: url)
+        if let track = try? await asset.loadTracks(withMediaType: .video).first,
+           let descs = try? await track.load(.formatDescriptions),
+           let desc = descs.first,
+           let atoms = CMFormatDescriptionGetExtension(desc, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? [String: Any] {
+            print("DIAG atoms keys: \(atoms.keys.sorted())")
+            if let hvcC = atoms["hvcC"] as? Data {
+                print("DIAG hvcC (\(hvcC.count) bytes): \(hvcC.map { String(format: "%02x", $0) }.joined(separator: " "))")
+            } else {
+                print("DIAG: no hvcC atom in format description")
+            }
+        } else {
+            print("DIAG: could not load format description atoms")
+        }
         let probe = await MediaProber.probe(url: url)
         XCTAssertEqual(probe.durationSeconds, 2.0, accuracy: 0.05)
         XCTAssertEqual(probe.width, 1920)
