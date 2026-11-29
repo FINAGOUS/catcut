@@ -139,8 +139,10 @@ final class BackgroundRenderTests: XCTestCase {
             return XCTFail("both jobs must queue")
         }
         XCTAssertNotEqual(first, second)
-        XCTAssertEqual(await waitForRenderJob(manager, id: first), .done(range: 0...1))
-        XCTAssertEqual(await waitForRenderJob(manager, id: second), .done(range: 1...2))
+        let firstResult = await waitForRenderJob(manager, id: first)
+        let secondResult = await waitForRenderJob(manager, id: second)
+        XCTAssertEqual(firstResult, .done(range: 0...1))
+        XCTAssertEqual(secondResult, .done(range: 1...2))
         XCTAssertEqual(fake.ranges.count, 2, "both queued ranges must be rendered")
     }
 
@@ -155,7 +157,8 @@ final class BackgroundRenderTests: XCTestCase {
         XCTAssertFalse(manager.isEnabled)
         XCTAssertNil(manager.start(range: 1...2, renderer: fake.renderer()),
                      "disable must stop new starts")
-        XCTAssertEqual(await waitForRenderJob(manager, id: id), .done(range: 0...1),
+        let runningResult = await waitForRenderJob(manager, id: id)
+        XCTAssertEqual(runningResult, .done(range: 0...1),
                        "the already-running job must still finish")
     }
 
@@ -166,7 +169,8 @@ final class BackgroundRenderTests: XCTestCase {
         XCTAssertFalse(loop.isEnabled, "auto-render loop must be OFF by default")
         var called = 0
         loop.renderer = { _, _ in called += 1 }
-        XCTAssertFalse(await loop.runIdlePass(duration: 4),
+        let disabledRendered = await loop.runIdlePass(duration: 4)
+        XCTAssertFalse(disabledRendered,
                        "a disabled loop must not render")
         XCTAssertEqual(called, 0, "renderer must never be called while off")
         XCTAssertEqual(loop.renderState.renderedFraction(in: 0...4), 0, accuracy: 1e-9,
@@ -194,10 +198,12 @@ final class BackgroundRenderTests: XCTestCase {
         loop.chunkSeconds = 1.0
         loop.renderer = { _, _ in }
         loop.enable()
-        XCTAssertTrue(await loop.runIdlePass(duration: 4), "first idle pass must render a chunk")
+        let firstPass = await loop.runIdlePass(duration: 4)
+        XCTAssertTrue(firstPass, "first idle pass must render a chunk")
         XCTAssertEqual(loop.renderState.rendered, [0...1])
         XCTAssertEqual(loop.renderState.renderedFraction(in: 0...4), 0.25, accuracy: 1e-9)
-        XCTAssertTrue(await loop.runIdlePass(duration: 4), "second idle pass must render the next chunk")
+        let secondPass = await loop.runIdlePass(duration: 4)
+        XCTAssertTrue(secondPass, "second idle pass must render the next chunk")
         XCTAssertEqual(loop.renderState.rendered, [0...2])
     }
 
@@ -221,12 +227,14 @@ final class BackgroundRenderTests: XCTestCase {
             throw ExportError.exportFailed("render boom")
         }
         loop.enable()
-        XCTAssertFalse(await loop.runIdlePass(duration: 4), "a failed chunk must report no render")
+        let failedRendered = await loop.runIdlePass(duration: 4)
+        XCTAssertFalse(failedRendered, "a failed chunk must report no render")
         XCTAssertEqual(calls, 1)
         XCTAssertEqual(loop.renderState.renderedFraction(in: 0...4), 0, accuracy: 1e-9,
                        "a failed chunk must stay yellow")
         XCTAssertTrue(loop.lastError?.contains("boom") == true, "lastError: \(loop.lastError ?? "nil")")
-        XCTAssertEqual(await loop.runUntilDone(duration: 4), 0,
+        let doneCount = await loop.runUntilDone(duration: 4)
+        XCTAssertEqual(doneCount, 0,
                        "runUntilDone must stop after the failing chunk, not spin")
     }
 
@@ -236,7 +244,8 @@ final class BackgroundRenderTests: XCTestCase {
         var calls = 0
         loop.renderer = { _, _ in calls += 1 }
         loop.enable()
-        XCTAssertFalse(await loop.runIdlePass(duration: 4))
+        let fullyRendered = await loop.runIdlePass(duration: 4)
+        XCTAssertFalse(fullyRendered)
         XCTAssertEqual(calls, 0, "a fully rendered timeline must not call the renderer")
     }
 
