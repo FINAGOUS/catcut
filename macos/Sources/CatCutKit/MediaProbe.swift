@@ -187,18 +187,29 @@ public enum MediaProber {
     ///   8-bit; anything else is ambiguous (depth lives in the SPS).
     /// - ProRes: the 422 family (apcn/apch/apcs/apco) is 10-bit, the
     ///   4444 family (ap4h/ap4x) is 12-bit.
+    /// The atom values are the full boxes (8-byte size + type header),
+    /// so the header is stripped before reading the record offsets.
     private static func bitDepthFromFormatDescription(_ desc: CMFormatDescription, codec: String?) -> Int? {
         let atoms = CMFormatDescriptionGetExtension(
             desc, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? [String: Any]
+        func recordBytes(_ data: Data, fourCC: [UInt8]) -> [UInt8]? {
+            var bytes = [UInt8](data)
+            if bytes.count >= 8, Array(bytes[4..<8]) == fourCC {
+                bytes.removeFirst(8)
+            }
+            return bytes
+        }
         switch codec?.lowercased() {
         case "hvc1", "hev1":
-            if let hvcC = atoms?["hvcC"] as? Data, hvcC.count > 17 {
-                return Int(hvcC[17] & 0x07) + 8
+            if let hvcC = atoms?["hvcC"] as? Data,
+               let bytes = recordBytes(hvcC, fourCC: [0x68, 0x76, 0x63, 0x43]), bytes.count > 17 {
+                return Int(bytes[17] & 0x07) + 8
             }
             return nil
         case "avc1":
-            if let avcC = atoms?["avcC"] as? Data, avcC.count > 1 {
-                switch avcC[1] {
+            if let avcC = atoms?["avcC"] as? Data,
+               let bytes = recordBytes(avcC, fourCC: [0x61, 0x76, 0x63, 0x43]), bytes.count > 1 {
+                switch bytes[1] {
                 case 110, 122: return 10
                 case 66, 77, 88, 100: return 8
                 default: return nil
