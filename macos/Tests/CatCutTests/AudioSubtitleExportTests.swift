@@ -350,8 +350,9 @@ final class AudioSubtitleExportTests: XCTestCase {
     func testVoiceEchoAndTremolo() {
         let samples = tone(440, amplitude: 0.5, duration: 1.0)
         let echoed = VoiceChanger.addEcho(samples, sampleRate: 48000, delaySeconds: 0.25, decay: 0.5, mix: 1.0)
-        // Tail 0.25–0.5 s after the tone ends must be audible (the echo).
-        let tail = Array(echoed[48000..<72000])
+        // The 0.25 s echo tail after the tone ends must be audible
+        // (addEcho appends exactly one delay of tail: 48000..<60000).
+        let tail = Array(echoed[48000..<60000])
         XCTAssertGreaterThan(rmsDb(tail), -40, "echo tail must be audible after the tone ends")
         // Tremolo: alternating 50 ms windows differ by >3 dB.
         let tremolo = VoiceChanger.addTremolo(samples, sampleRate: 48000, rateHz: 5, depth: 1.0)
