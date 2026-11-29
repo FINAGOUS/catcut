@@ -390,7 +390,8 @@ final class MediaPipelineTests: XCTestCase {
 
     func testThumbnailH264() async throws {
         let url = try await h264URL()
-        let image = try XCTUnwrap(await ThumbnailGenerator.thumbnail(url: url, at: 0, maxDimension: 256))
+        let maybeImage = await ThumbnailGenerator.thumbnail(url: url, at: 0, maxDimension: 256)
+        let image = try XCTUnwrap(maybeImage)
         XCTAssertLessThanOrEqual(image.width, 256)
         XCTAssertGreaterThan(image.height, 0)
     }
@@ -483,9 +484,15 @@ final class MediaPipelineTests: XCTestCase {
         task.cancel()
         _ = await task.result
         // Poll briefly for the terminal status to settle.
+        func isTerminal(_ s: ProxyStatus) -> Bool {
+            switch s {
+            case .cancelled, .ready, .failed: return true
+            default: return false
+            }
+        }
         var status = manager.status(for: item.id)
         let deadline = Date().addingTimeInterval(5)
-        while status != .cancelled && status != .ready && status != .failed, Date() < deadline {
+        while !isTerminal(status), Date() < deadline {
             try await Task.sleep(nanoseconds: 100_000_000)
             status = manager.status(for: item.id)
         }
@@ -624,7 +631,8 @@ final class MediaPipelineTests: XCTestCase {
         let items = await store.items
         XCTAssertEqual(items.count, 1)
         let item = try XCTUnwrap(items.first)
-        XCTAssertNotNil(await store.probeResults[item.id])
+        let probe = await store.probeResults[item.id]
+        XCTAssertNotNil(probe)
         // Wait for the auto-generated proxy (background, default ON).
         let deadline = Date().addingTimeInterval(20)
         var status = await store.proxyStatus[item.id]
@@ -635,11 +643,14 @@ final class MediaPipelineTests: XCTestCase {
         XCTAssertEqual(status, .ready, "proxy should become ready within 20s")
         // Proxy playback resolves to the proxy file…
         let proxyPlayback = try await store.playbackURL(for: item)
-        XCTAssertEqual(proxyPlayback.path, await store.proxyManager.proxyURL(for: item, tier: .p720, cacheDir: dir).path)
+        let expectedProxyPath = await store.proxyManager.proxyURL(for: item, tier: .p720, cacheDir: dir).path
+        XCTAssertEqual(proxyPlayback.path, expectedProxyPath)
         // …and Original playback resolves to the source.
         await MainActor.run { store.playbackSource = .original }
-        XCTAssertEqual(try await store.playbackURL(for: item).path, url.path)
+        let originalPlayback = try await store.playbackURL(for: item)
+        XCTAssertEqual(originalPlayback.path, url.path)
         // Export always uses the original.
-        XCTAssertEqual(await store.originalURL(for: item).path, url.path)
+        let exportURL = await store.originalURL(for: item)
+        XCTAssertEqual(exportURL.path, url.path)
     }
 }
