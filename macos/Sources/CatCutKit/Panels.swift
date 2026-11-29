@@ -605,6 +605,7 @@ public struct ContentView: View {
     /// S3: the right-hand column tabs between Inspector, Color,
     /// Mask & Keying and Camera. Each tab is its own dockable panel
     /// (float/dock per panel still works from the Panels menu).
+    /// S4 adds Mixer, Audio Effects and Subtitles tabs to the same column.
     @State private var rightTab: PanelID = .inspector
 
     public init() {}
@@ -661,10 +662,11 @@ public struct ContentView: View {
 
     /// S3 right-hand column: tabbed Inspector / Color / Mask & Keying /
     /// Camera. A tab whose panel is floating shows a dock hint instead.
+    /// S4 adds Mixer / Audio Effects / Subtitles tabs.
     private var rightColumn: some View {
         VStack(spacing: 0) {
             Picker("Panel", selection: $rightTab) {
-                ForEach([PanelID.inspector, .color, .maskKeying, .camera], id: \.self) { panel in
+                ForEach([PanelID.inspector, .color, .maskKeying, .camera, .mixer, .audioEffects, .subtitles], id: \.self) { panel in
                     Text(panel.title).tag(panel)
                 }
             }
@@ -676,6 +678,9 @@ public struct ContentView: View {
                 case .color: ColorPanelView()
                 case .maskKeying: MaskKeyingPanelView()
                 case .camera: CameraPanelView()
+                case .mixer: MixerPanelView()
+                case .audioEffects: AudioEffectsPanelView()
+                case .subtitles: SubtitlePanelView()
                 default: InspectorPanelView()
                 }
             } else {
