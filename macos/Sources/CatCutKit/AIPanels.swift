@@ -1,14 +1,15 @@
 import Foundation
 import SwiftUI
 
-// MARK: - AI automation panel (S6)
+// MARK: - AI automation panel (S6, wired into the render path in S7)
 //
 // One panel for all eleven S6 functions. The engine lives in
 // AIAutomation.swift (pure model code, fully XCTest-covered); this file
 // is only wiring: run the analysis on the selected clip, show the
-// result, and apply the timeline mutations that are real today.
-// Anything the renderer cannot do yet is labelled as such in the
-// status text instead of faked — see the per-action notes below.
+// result, and register the plan on the document (`aiEffects`), where
+// the shared render path applies it in preview and export alike.
+// Interpolation and AI upscaling are still engine-level only (see
+// their notes); everything else the panel registers is really rendered.
 
 @MainActor
 public final class AIAutomationViewModel: ObservableObject {
@@ -23,10 +24,15 @@ public final class AIAutomationViewModel: ObservableObject {
     @Published public var trajectory: [TrackedPoint] = []
     @Published public var lostFrames = 0
     @Published public var reframeWindows: [ReframeWindow] = []
+    @Published public var reframeSampleRate = 4.0
     @Published public var interpolateSummary = ""
     @Published public var scriptText = ""
     @Published public var objectTracked = 0
     @Published public var objectLost = 0
+    @Published public var objectPoints: [ObjectTrackPoint] = []
+    @Published public var objectSampleRate = 4.0
+    @Published public var objectFrameWidth = 0
+    @Published public var objectFrameHeight = 0
     @Published public var boxCenterX = 0.5
     @Published public var boxCenterY = 0.5
     @Published public var boxWidth = 0.2
@@ -229,13 +235,19 @@ public final class AIAutomationViewModel: ObservableObject {
             status = "Run Track subject first — the reframe window follows its trajectory."
             return
         }
-        guard let timeline else { return }
-        let frameRate = timeline.document.frameRate
+        guard let timeline, let clip = selectedClip else { return }
+        // The trajectory was sampled at ~0.25 s steps, not at the
+        // timeline frame rate: index the plan by the tracking sample
+        // rate, or the windows would run out in the first second.
+        let sampleRate = clip.durationSeconds > 0
+            ? Double(max(1, trajectory.count - 1)) / clip.durationSeconds
+            : timeline.document.frameRate
         reframeWindows = ReframePlanner.plan(
-            trajectory: trajectory, frameRate: frameRate, silenceRanges: silences,
+            trajectory: trajectory, frameRate: sampleRate, silenceRanges: silences,
             sourceWidth: Double(timeline.document.canvasWidth), sourceHeight: Double(timeline.document.canvasHeight))
+        reframeSampleRate = sampleRate
         if let first = reframeWindows.first, let last = reframeWindows.last {
-            status = "Reframe plan: \(reframeWindows.count) windows, 9:16, zoom \(String(format: "%.2f", first.zoom)) → \(String(format: "%.2f", last.zoom)) (max 1.35). Apply sets the canvas to 1080x1920; per-frame crop windows apply at export."
+            status = "Reframe plan: \(reframeWindows.count) windows, 9:16, zoom \(String(format: "%.2f", first.zoom)) → \(String(format: "%.2f", last.zoom)) (max 1.35). Apply sets the canvas to 1080x1920; the per-frame crop windows then apply in preview and export."
         }
     }
 
@@ -244,11 +256,19 @@ public final class AIAutomationViewModel: ObservableObject {
             status = "Run Plan reframe first."
             return
         }
+        guard let clip = selectedClip else {
+            status = "No clip selected to reframe."
+            return
+        }
         timeline.document.canvasWidth = 1080
         timeline.document.canvasHeight = 1920
+        var effects = timeline.document.aiEffects ?? AIEffects()
+        effects.reframe = ReframePlan(
+            clipId: clip.id, frameRate: reframeSampleRate, windows: reframeWindows)
+        timeline.document.aiEffects = effects
         timeline.document.markers.append(TimelineMarker(
             timeSeconds: timeline.playheadSeconds, text: "9:16 reframe applied (follow windows: \(reframeWindows.count))"))
-        status = "Canvas set to 1080x1920 (9:16). The follow windows are stored for export; the preview does not crop yet."
+        status = "Canvas set to 1080x1920 (9:16). The follow windows are registered on “\(clip.name)” and crop the frame in preview and export."
     }
 
     // MARK: 5. Frame interpolation
@@ -319,16 +339,52 @@ public final class AIAutomationViewModel: ObservableObject {
         do {
             let points = try ObjectTracker.trackColor(
                 frames: frames.map { $0.rgba }, width: first.width, height: first.height, initialBox: box)
+            objectPoints = points
+            objectFrameWidth = first.width
+            objectFrameHeight = first.height
+            objectSampleRate = clip.durationSeconds > 0
+                ? Double(max(1, frames.count - 1)) / clip.durationSeconds
+                : 4.0
             objectTracked = points.filter { if case .tracked = $0 { return true }; return false }.count
             objectLost = points.count - objectTracked
             if objectLost == points.count {
                 status = "Object tracking lost the target on every frame — the box may not match the target, or the target left the frame. Nothing was faked."
             } else {
-                status = "Object tracking: \(objectTracked)/\(points.count) frames tracked, \(objectLost) lost. Per-frame sticker follow applies at export; the path is stored, not yet drawn on the preview."
+                status = "Object tracking: \(objectTracked)/\(points.count) frames tracked, \(objectLost) lost. Apply sticker follow to register the path on the selected clip — it then follows in preview and export."
             }
         } catch {
             status = error.localizedDescription
         }
+    }
+
+    /// Registers the tracked path as a sticker-follow plan on the
+    /// selected clip: the evaluator moves the clip's rect to the
+    /// tracked centre each frame (lost frames hold position).
+    public func applyStickerFollow() {
+        guard let timeline, let clip = selectedClip else {
+            status = "No clip selected for sticker follow."
+            return
+        }
+        guard !objectPoints.isEmpty, objectFrameWidth > 0, objectFrameHeight > 0 else {
+            status = "Run Track object first."
+            return
+        }
+        let points = objectPoints.map { point -> StickerFollowPoint in
+            switch point {
+            case .tracked(let box, _):
+                return StickerFollowPoint(
+                    x: box.centerX / Double(objectFrameWidth),
+                    y: box.centerY / Double(objectFrameHeight),
+                    lost: false)
+            case .lost:
+                return StickerFollowPoint(x: 0, y: 0, lost: true)
+            }
+        }
+        var effects = timeline.document.aiEffects ?? AIEffects()
+        effects.stickerFollow = StickerFollowPlan(
+            clipId: clip.id, frameRate: objectSampleRate, points: points)
+        timeline.document.aiEffects = effects
+        status = "Sticker follow registered on “\(clip.name)”: \(objectTracked) tracked frame(s), \(objectLost) lost (hold position). The clip follows the path in preview and export."
     }
 
     // MARK: 9. Clone effect
@@ -339,22 +395,20 @@ public final class AIAutomationViewModel: ObservableObject {
             return
         }
         do {
+            let offsets = (0..<cloneLaneCount).map { Double($0) * cloneOffsetSeconds }
             try CloneEffect.validate(
                 laneCount: cloneLaneCount,
-                offsets: (0..<cloneLaneCount).map { Double($0) * cloneOffsetSeconds },
+                offsets: offsets,
                 sourceDurationSeconds: clip.durationSeconds)
-            // Lanes land on the timeline as copies of the same source
-            // window; the per-lane time offset lives in the export-time
-            // fixed-mask composite (the renderer has no clone composite
-            // yet), so the copy keeps the clip's own in/out.
-            for lane in 1..<cloneLaneCount {
-                var copy = clip
-                copy.id = UUID()
-                copy.startSeconds = timeline.document.durationSeconds
-                copy.name = "\(clip.name) (clone \(lane + 1), +\(String(format: "%.1f", Double(lane) * cloneOffsetSeconds))s)"
-                try timeline.document.appendMain(copy)
-            }
-            status = "Clone: \(cloneLaneCount) lane(s) on the timeline (offsets 0, \(String(format: "%.1f", cloneOffsetSeconds)) s, …). The split-screen composite applies at export."
+            // S7: register the composite on the document instead of
+            // appending sequential copies — the shared render path
+            // composes the lanes into one split-screen frame, in
+            // preview and export alike. Offsets are relative to the
+            // layer's current source time.
+            var effects = timeline.document.aiEffects ?? AIEffects()
+            effects.clone = CloneGroup(clipId: clip.id, laneCount: cloneLaneCount, offsets: offsets)
+            timeline.document.aiEffects = effects
+            status = "Clone registered on “\(clip.name)”: \(cloneLaneCount) lane(s) (offsets 0, \(String(format: "%.1f", cloneOffsetSeconds)) s, …). The split-screen composite renders in preview and export."
         } catch {
             status = error.localizedDescription
         }
@@ -377,7 +431,24 @@ public final class AIAutomationViewModel: ObservableObject {
         do {
             try MorphCut.validate(clipA: clips[index], clipB: clips[index + 1])
             let frames = Int((MorphCutSettings().durationSeconds * timeline.document.frameRate).rounded())
-            status = "Morph Cut ready at \(String(format: "%.2f", clips[index].endSeconds)) s: \(frames) interpolated frames over \(MorphCutSettings().durationSeconds) s. \(morphNote)"
+            // S7: register the morph on the document — the shared render
+            // path blends the frames in preview and export alike.
+            let boundary = clips[index].endSeconds
+            let duration = MorphCutSettings().durationSeconds
+            let frameRate = max(1, timeline.document.frameRate)
+            guard let mediaId = clips[index].activeMediaId else {
+                status = "Morph Cut: the clips have no media."
+                return
+            }
+            var effects = timeline.document.aiEffects ?? AIEffects()
+            effects.morphCut = MorphCutPlan(
+                boundarySeconds: boundary,
+                durationSeconds: duration,
+                mediaId: mediaId,
+                beforeSourceTime: clips[index].sourceTime(at: boundary - 1 / frameRate),
+                afterSourceTime: clips[index + 1].sourceTime(at: boundary + duration))
+            timeline.document.aiEffects = effects
+            status = "Morph Cut registered at \(String(format: "%.2f", boundary)) s: \(frames) interpolated frames over \(duration) s. The blend renders in preview and export. \(morphNote)"
         } catch {
             status = error.localizedDescription
         }
@@ -491,6 +562,8 @@ public struct AIAutomationPanelView: View {
                         }
                         Button("Track object (colour centroid)") { Task { await viewModel.trackObject() } }
                             .disabled(viewModel.isRunning)
+                        Button("Apply sticker follow") { viewModel.applyStickerFollow() }
+                            .disabled(viewModel.objectPoints.isEmpty)
                         if viewModel.objectTracked + viewModel.objectLost > 0 {
                             Text("Tracked \(viewModel.objectTracked), lost \(viewModel.objectLost). Frames where tracking is lost are marked lost, not faked.")
                                 .font(.caption).foregroundStyle(.secondary)
@@ -503,7 +576,7 @@ public struct AIAutomationPanelView: View {
                             Stepper("Offset: \(String(format: "%.1f", viewModel.cloneOffsetSeconds)) s", value: $viewModel.cloneOffsetSeconds, in: 0.5...5, step: 0.5)
                         }
                         Button("Add clone lanes") { viewModel.applyClone() }
-                        Text("Same source duplicated; fixed-mask split-screen composite applies at export.")
+                        Text("Same source duplicated; the fixed-mask split-screen composite renders in preview and export.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
 
