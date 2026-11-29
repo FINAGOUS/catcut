@@ -100,29 +100,37 @@ final class S9MediaTests: XCTestCase {
         await viewModel.addKeywordToSelected()
         await MainActor.run { viewModel.newKeyword = "INTERVIEW" }
         await viewModel.addKeywordToSelected()
-        XCTAssertNotNil(await viewModel.lastErrorMessage, "duplicate keyword must be rejected")
-        var selected = try XCTUnwrap(await viewModel.selectedItem)
+        let lastErrorMessage = await viewModel.lastErrorMessage
+        XCTAssertNotNil(lastErrorMessage, "duplicate keyword must be rejected")
+        var selectedItem = await viewModel.selectedItem
+        var selected = try XCTUnwrap(selectedItem)
         XCTAssertEqual(selected.keywords, ["interview"])
 
         await viewModel.removeKeywordFromSelected("INTERVIEW")
-        selected = try XCTUnwrap(await viewModel.selectedItem)
+        selectedItem = await viewModel.selectedItem
+        selected = try XCTUnwrap(selectedItem)
         XCTAssertTrue(selected.keywords.isEmpty)
 
         // Ratings clamp to 0...5; favorites toggle.
         await viewModel.setRatingForSelected(7)
-        selected = try XCTUnwrap(await viewModel.selectedItem)
+        selectedItem = await viewModel.selectedItem
+        selected = try XCTUnwrap(selectedItem)
         XCTAssertEqual(selected.rating, 5)
         await viewModel.setRatingForSelected(-2)
-        selected = try XCTUnwrap(await viewModel.selectedItem)
+        selectedItem = await viewModel.selectedItem
+        selected = try XCTUnwrap(selectedItem)
         XCTAssertEqual(selected.rating, 0)
         await viewModel.setRatingForSelected(4)
-        selected = try XCTUnwrap(await viewModel.selectedItem)
+        selectedItem = await viewModel.selectedItem
+        selected = try XCTUnwrap(selectedItem)
         XCTAssertEqual(selected.rating, 4)
         await viewModel.toggleFavoriteForSelected()
-        selected = try XCTUnwrap(await viewModel.selectedItem)
+        selectedItem = await viewModel.selectedItem
+        selected = try XCTUnwrap(selectedItem)
         XCTAssertTrue(selected.isFavorite)
         await viewModel.toggleFavoriteForSelected()
-        selected = try XCTUnwrap(await viewModel.selectedItem)
+        selectedItem = await viewModel.selectedItem
+        selected = try XCTUnwrap(selectedItem)
         XCTAssertFalse(selected.isFavorite)
     }
 
@@ -251,7 +259,8 @@ final class S9MediaTests: XCTestCase {
         let viewModel = await MediaLibraryPanelViewModel(library: store)
         await MainActor.run { viewModel.newBinName = "B1" }
         await viewModel.createBin()
-        let storeBinID = try XCTUnwrap(await MainActor.run { viewModel.manager.bins.first?.id })
+        let storeBinIDValue = await MainActor.run { viewModel.manager.bins.first?.id }
+        let storeBinID = try XCTUnwrap(storeBinIDValue)
         await MainActor.run {
             store.items[0].binID = storeBinID
             store.items[1].binID = storeBinID
@@ -406,9 +415,12 @@ final class S9MediaTests: XCTestCase {
         let store = await makeStore(items: [item])
 
         // Nothing generated yet: no optimized URL, status not started.
-        XCTAssertNil(await store.optimizedPlaybackURL(for: item))
-        XCTAssertEqual(await store.optimizedStatus(for: item), .notStarted)
-        XCTAssertNil(await store.optimizedKind(for: item))
+        let playbackURLBefore = await store.optimizedPlaybackURL(for: item)
+        XCTAssertNil(playbackURLBefore)
+        let statusBefore = await store.optimizedStatus(for: item)
+        XCTAssertEqual(statusBefore, .notStarted)
+        let kindBefore = await store.optimizedKind(for: item)
+        XCTAssertNil(kindBefore)
 
         // Stage a ready optimized file at the canonical cache path.
         let optURL = await MainActor.run {
@@ -425,8 +437,10 @@ final class S9MediaTests: XCTestCase {
             store.playbackSource = .original
             store.preferOptimizedMedia = true
         }
-        XCTAssertEqual(await store.optimizedKind(for: item), .proResProxy)
-        XCTAssertEqual(await store.optimizedStatus(for: item), .ready)
+        let kindReady = await store.optimizedKind(for: item)
+        XCTAssertEqual(kindReady, .proResProxy)
+        let statusReady = await store.optimizedStatus(for: item)
+        XCTAssertEqual(statusReady, .ready)
         let optimizedPlayback = try await store.playbackURL(for: item)
         XCTAssertEqual(optimizedPlayback.path, optURL.path)
 
@@ -444,7 +458,8 @@ final class S9MediaTests: XCTestCase {
             return XCTFail("expected .failed for a ready item whose file is gone, got \(status)")
         }
         XCTAssertTrue(reason.contains("missing"))
-        XCTAssertNil(await store.optimizedPlaybackURL(for: item))
+        let playbackURLAfterMissing = await store.optimizedPlaybackURL(for: item)
+        XCTAssertNil(playbackURLAfterMissing)
         let fallbackPlayback = try await store.playbackURL(for: item)
         XCTAssertEqual(fallbackPlayback.path, source.path)
     }
