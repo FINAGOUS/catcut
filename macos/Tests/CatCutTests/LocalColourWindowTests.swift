@@ -57,8 +57,8 @@ final class LocalColourWindowTests: XCTestCase {
         XCTAssertNil(plan.centre(at: 0.1), "lost frame has no centre")
         XCTAssertNil(plan.centre(at: 0.2), "second lost frame still has no centre")
         let held = plan.centreHolding(at: 0.2)
-        XCTAssertEqual(held?.x, 0.3, accuracy: 1e-9, "lost frames hold the last found centre")
-        XCTAssertEqual(held?.y, 0.4, accuracy: 1e-9)
+        XCTAssertEqual(held?.x ?? -1, 0.3, accuracy: 1e-9, "lost frames hold the last found centre")
+        XCTAssertEqual(held?.y ?? -1, 0.4, accuracy: 1e-9)
     }
 
     func testTrackerBeforeFirstDetectionHasNoCentreUnlessInitialGiven() {
@@ -68,8 +68,8 @@ final class LocalColourWindowTests: XCTestCase {
         let withInitial = LocalColourWindowPlan(
             window: brightWindow(), frameRate: 10, points: points,
             initialCentre: CGPoint(x: 0.6, y: 0.6))
-        XCTAssertEqual(withInitial.centreHolding(at: 0)?.x, 0.6, accuracy: 1e-9)
-        XCTAssertEqual(withInitial.centreHolding(at: 0)?.y, 0.6, accuracy: 1e-9)
+        XCTAssertEqual(withInitial.centreHolding(at: 0)?.x ?? -1, 0.6, accuracy: 1e-9)
+        XCTAssertEqual(withInitial.centreHolding(at: 0)?.y ?? -1, 0.6, accuracy: 1e-9)
     }
 
     func testPlanRectFollowsHeldCentre() {
@@ -78,9 +78,9 @@ final class LocalColourWindowTests: XCTestCase {
             TrackedWindowPoint(x: 0.3, y: 0.5, lost: true),
         ]
         let plan = LocalColourWindowPlan(window: brightWindow(), frameRate: 2, points: points)
-        XCTAssertEqual(plan.rect(at: 0)?.minX, 0.1, accuracy: 1e-9)
-        XCTAssertEqual(plan.rect(at: 0.5)?.minX, 0.1, accuracy: 1e-9, "lost frame holds the rect")
-        XCTAssertEqual(plan.rect(at: 0.5)?.width, 0.4, accuracy: 1e-9)
+        XCTAssertEqual(plan.rect(at: 0)?.minX ?? -1, 0.1, accuracy: 1e-9)
+        XCTAssertEqual(plan.rect(at: 0.5)?.minX ?? -1, 0.1, accuracy: 1e-9, "lost frame holds the rect")
+        XCTAssertEqual(plan.rect(at: 0.5)?.width ?? -1, 0.4, accuracy: 1e-9)
     }
 
     // MARK: Window shape / alpha
