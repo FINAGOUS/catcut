@@ -469,7 +469,7 @@ public enum SubjectTracker {
 
 // MARK: - 4. Vertical reframe + follow camera
 
-public struct ReframeWindow: Equatable {
+public struct ReframeWindow: Equatable, Codable {
     /// Normalized 0...1 crop rect in the source frame.
     public var x: Double
     public var y: Double
@@ -1288,8 +1288,8 @@ public struct MorphCutSettings: Equatable {
 
 public enum MorphCut {
     public static let qualityNote =
-        "Morph Cut quality is below Adobe Premiere's: transitions are motion-compensated blends, not true optical flow. Preview stays a hard cut; the effect is visible on export only."
-    public static let previewIsHardCut = true
+        "Morph Cut quality is below Adobe Premiere's: transitions are motion-compensated blends, not true optical flow. S7 wires the interpolated frames into the shared render path, so the effect shows in preview and export alike."
+    public static let previewIsHardCut = false
 
     /// Only same-file, 1x, non-gap boundaries can morph (M4/W6 rule).
     public static func validate(clipA: S2Clip, clipB: S2Clip) throws {
