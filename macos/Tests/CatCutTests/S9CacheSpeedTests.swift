@@ -262,7 +262,7 @@ final class S9CacheSpeedTests: XCTestCase {
         XCTAssertEqual(viewModel.document.mainStoryline[1].startSeconds, 2.0, accuracy: 1e-9, "the later clip ripples left by the 0.25 s saved")
         XCTAssertEqual(viewModel.document.durationSeconds, 3.0, accuracy: 1e-9)
         XCTAssertNotNil(handedBack, "the updated document must be handed back to the mounting panel")
-        XCTAssertEqual(handedBack?.mainStoryline[0].durationSeconds, 2.0, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(handedBack?.mainStoryline[0].durationSeconds), 2.0, accuracy: 1e-9)
     }
 
     @MainActor
