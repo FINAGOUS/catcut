@@ -1,0 +1,83 @@
+# CatCut macOS — native rewrite (S0 scaffold)
+
+Swift + SwiftUI/AppKit + AVFoundation + VideoToolbox + Metal + Core Audio.
+Zero third-party dependencies. macOS 14+, arm64. No decompiling, no copied
+CapCut/FCP UI, music or fonts — everything here is our own implementation.
+
+## Open in Xcode
+
+Open `Package.swift` in Xcode (SPM opens natively; there is deliberately no
+hand-written `.xcodeproj`). Or from the terminal:
+
+```sh
+swift build -c release --package-path macos
+swift test --package-path macos
+```
+
+## Layout
+
+```
+macos/
+  Package.swift                  Swift Package: CatCut (app) + CatCutKit + CatCutTests
+  Sources/
+    CatCut/main.swift            @main SwiftUI App; --smoke-test / --version
+    CatCutKit/
+      ProjectModel.swift         .catcut JSON v1 project model + atomic save + autosave
+      MediaHash.swift            SHA-256 media hashing (CryptoKit)
+      Docking.swift              AppKit docking manager + workspace presets
+      Panels.swift               Four-zone shell: Media Library / Preview / Inspector / Timeline
+      NativeBuffer.swift         Stride-derived native buffers (MemoryLayout<T>.stride)
+  Tests/CatCutTests/             ProjectModelTests / DockingTests / NativeBufferTests
+```
+
+## Project format (.catcut v1, shared with v2)
+
+Single-file JSON, `format: "catcut-editor"`, `version: 1`. Too-old versions
+refuse to read; future versions refuse to read *and* write; unknown fields
+are ignored with a warning. Saves are atomic (temp file + move) with a
+previous-version `<file>.bak` backup. Autosave writes a sidecar
+`<name>.autosave.catcut` and never touches the main file. Media are external
+references + SHA-256 hashes; `missingMedia` reports broken links by name.
+macOS-only fields live under the `macos` namespace.
+
+## Docking
+
+SwiftUI has no `QDockWidget` equivalent, so panels are managed by an
+AppKit-backed `DockingManager`: a panel is either docked in the main window
+or floating in its own `NSWindow`, draggable to any screen. Closing a
+floating window with the red button docks it back instead of losing it.
+Workspace (frames + dock state + preset) is saved to UserDefaults and
+restored on launch. Presets: Edit / Color / Audio / Dual-screen.
+
+Dual-screen preset (user's spec): preview on the big screen, timeline on the
+long bottom screen, media library + inspector docked in the main window on
+that second screen above the timeline. With only one screen it degrades to
+the Edit layout and records `dualScreenDegraded: true` instead of stacking
+floating windows on top of each other. (The dedicated Audio panel arrives
+in S4; until then the Inspector stands in for color/audio.)
+
+## What S0 does NOT do (later stages)
+
+S1 media pipeline (AVFoundation import/probe, VideoToolbox, proxy),
+S2 timeline, S3 color/picture (Metal), S4 audio/subtitles/export,
+S5 recording, S6 AI, S7 final regression. Panel content in this scaffold
+is placeholder text; docking/floating/multi-screen, the project model,
+and the CI/DMG pipeline are real.
+
+## CI
+
+`.github/workflows/macos-build.yml` (manual trigger): `swift build -c release`
++ `swift test`, assemble `CatCut.app` (ad-hoc signed), smoke-test it with
+`--smoke-test`, build a UDZO `.dmg` with `hdiutil`, mount the DMG and launch
+the app from it, then upload the DMG as a **private workflow artifact**
+(no Release, ever).
+
+## Known limits (honest)
+
+- The GitHub runner has no GPU: hardware decode/encode paths can only be
+  compile-checked + soft-fallback tested in CI. Real 8K/GPU behavior must be
+  verified on Simon's Mac.
+- Panel drag-to-dock (dragging a floating window onto the main window) is
+  not implemented in S0; dock/float is via the panel header buttons, the
+  Panels menu, and the Workspace menu. Floating windows drag across screens
+  natively, as ordinary macOS windows.
