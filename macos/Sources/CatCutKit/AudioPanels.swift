@@ -388,7 +388,12 @@ public struct SubtitlePanelView: View {
     }
 }
 
-// MARK: - Export dialog (modal in S4; non-modal background export is S7)
+// MARK: - Export dialog (S7: non-modal background export)
+//
+// The dialog is presented as a sheet; Export starts a background job
+// (BackgroundExportManager) and closes at once — the user keeps
+// editing while the export runs, and progress shows in the timeline
+// header. There is no modal export path any more.
 
 public struct ExportDialogView: View {
     @ObservedObject var model: ExportViewModel
@@ -461,10 +466,12 @@ public struct ExportDialogView: View {
             HStack {
                 Spacer()
                 Button("Cancel") { onCancel() }
-                Button("Export") { onExport() }
+                Button("Export in Background") { onExport() }
                     .disabled(model.isExporting || model.validate() != nil)
                     .keyboardShortcut(.defaultAction)
             }
+            Text("Runs in the background — you can keep editing while it exports; progress shows in the timeline header.")
+                .font(.caption).foregroundStyle(.secondary)
         }
         .padding(16)
         .frame(width: 480)
