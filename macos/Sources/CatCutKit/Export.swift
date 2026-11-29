@@ -1217,13 +1217,16 @@ public enum Exporter {
         // factory works around the same stall by retrying once. Retry
         // the whole export with a fresh writer session on that transient
         // failure only; every other error fails immediately.
-        // Attempts + a gap between them: the stall is a contiguous
-        // window (run 46237385935: ~40s; run 46238318584: ~90-120s) during
-        // which NO encoder session becomes ready, so three immediate
-        // retries all stall. A 20s gap between attempts lets the window
-        // clear. Fewer attempts for 4K/8K: their per-wait timeout is
-        // already 120s, so 2 attempts still span the window.
-        let maxAttempts = settings.preset.width * settings.preset.height > 8_000_000 ? 2 : 4
+        // Few sessions, long gap. The stall is a contiguous window in
+        // which NO encoder session becomes ready — and stalled sessions
+        // appear to EXTEND it: run 46237385935 (1 attempt) stalled ~40s,
+        // run 46238318584 (3 attempts) ~90-120s, run 46239143058 (4
+        // attempts + 20s gaps, plus 4 factory attempts) ~215s, while the
+        // exports before and after the window passed every time. So: one
+        // attempt, then a long wait WITHOUT creating a session (letting
+        // the stuck session be reaped), then a single retry. Creating
+        // more stuck sessions only makes the window longer.
+        let maxAttempts = 2
         var lastError: Error?
         for attempt in 1...maxAttempts {
             do {
@@ -1232,8 +1235,8 @@ public enum Exporter {
                 lastError = ExportError.encoderNotReady(message)
                 try? FileManager.default.removeItem(at: settings.outputURL)
                 if attempt < maxAttempts {
-                    log("export attempt \(attempt) hit encoder stall; waiting 20s for the stall window to clear, then retrying")
-                    try await Task.sleep(nanoseconds: 20_000_000_000)
+                    log("export attempt \(attempt) hit encoder stall; waiting 150s with no encoder session so the stall can clear, then retrying once")
+                    try await Task.sleep(nanoseconds: 150_000_000_000)
                 } else {
                     log("export attempt \(attempt) hit encoder stall; no attempts left")
                 }
