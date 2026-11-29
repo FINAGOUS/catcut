@@ -1,3 +1,5 @@
+import AVFoundation
+import CoreMedia
 import Foundation
 import SwiftUI
 
@@ -14,10 +16,10 @@ import SwiftUI
 //
 // The view model owns a copy of the document and hands the updated
 // document back through `onDocumentChanged` so the mounting panel can
-// write it into its own timeline state. The beat grid itself comes
-// from the caller: no UI type owns a `BeatGrid` yet, so until beat
-// detection is wired the grid is nil and Apply stays disabled with an
-// explanation (never a fake grid).
+// write it into its own timeline state. The beat grid is detected on
+// demand from the selected clip's audio (`BeatGridSampleReader` + the
+// S4 `BeatDetector`); until a grid is found Apply stays disabled
+// (never a fake grid).
 
 public enum BeatSpeedPatternPreset: String, CaseIterable, Identifiable {
     case fastSlow
@@ -42,6 +44,12 @@ public final class BeatSpeedViewModel: ObservableObject {
     @Published public var document: TimelineDocument
     @Published public var selectedClipID: UUID?
     @Published public var grid: BeatGrid?
+    /// The selected clip's original media file (supplied by the
+    /// mounting panel). Beat detection reads its audio; nil when the
+    /// clip has no media.
+    public var mediaURL: URL?
+    /// Set while a detection run is in flight.
+    @Published public private(set) var isDetectingBeats = false
     @Published public var preset: BeatSpeedPatternPreset = .fastSlow
     /// Fast rate (x) — first beat of Fast/Slow, outer rate of 3-step.
     @Published public var fastRate: Double = 1.5
@@ -60,12 +68,42 @@ public final class BeatSpeedViewModel: ObservableObject {
         document: TimelineDocument = TimelineDocument(),
         selectedClipID: UUID? = nil,
         grid: BeatGrid? = nil,
+        mediaURL: URL? = nil,
         onDocumentChanged: ((TimelineDocument) -> Void)? = nil
     ) {
         self.document = document
         self.selectedClipID = selectedClipID
         self.grid = grid
+        self.mediaURL = mediaURL
         self.onDocumentChanged = onDocumentChanged
+    }
+
+    /// Detects the beat grid from the selected clip's audio (S9 merge:
+    /// the grid source S9b flagged as missing). Reads raw samples via
+    /// AVAssetReader and runs the S4 `BeatDetector`. Honest failure:
+    /// no audio, unreadable file, or no beats → `lastError`, grid
+    /// stays nil, Apply stays disabled.
+    public func detectBeats() async {
+        guard !isDetectingBeats else { return }
+        guard let mediaURL else {
+            lastError = "No audio file for the selected clip — beat detection needs the clip's media."
+            return
+        }
+        isDetectingBeats = true
+        defer { isDetectingBeats = false }
+        guard let (samples, sampleRate) = await Task.detached {
+            await BeatGridSampleReader.samples(for: mediaURL)
+        }.value else {
+            lastError = "Could not read audio from the selected clip."
+            return
+        }
+        do {
+            let detected = try BeatDetector.detect(samples: samples, sampleRate: sampleRate)
+            grid = detected
+            lastError = nil
+        } catch {
+            lastError = "No beat grid found in this clip: \(error.localizedDescription)"
+        }
     }
 
     /// The pattern the Apply button will use, from the picker + rates.
@@ -153,12 +191,14 @@ public struct BeatSpeedView: View {
         document: TimelineDocument,
         selectedClipID: UUID?,
         grid: BeatGrid?,
+        mediaURL: URL? = nil,
         onDocumentChanged: ((TimelineDocument) -> Void)? = nil
     ) {
         _viewModel = StateObject(wrappedValue: BeatSpeedViewModel(
             document: document,
             selectedClipID: selectedClipID,
             grid: grid,
+            mediaURL: mediaURL,
             onDocumentChanged: onDocumentChanged))
     }
 
@@ -180,9 +220,19 @@ public struct BeatSpeedView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
-                Text("No beat grid yet — detect beats on the music first. Apply stays disabled until a grid is supplied.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                HStack {
+                    Button(viewModel.isDetectingBeats ? "Detecting beats…" : "Detect beats") {
+                        Task { await viewModel.detectBeats() }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(viewModel.mediaURL == nil || viewModel.isDetectingBeats)
+                    Text(viewModel.mediaURL == nil
+                        ? "No audio file for the selected clip — beat detection needs the clip's media."
+                        : "Detect the beat grid from the selected clip's audio first. Apply stays disabled until a grid is found.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Picker("Pattern", selection: $viewModel.preset) {
@@ -225,5 +275,52 @@ public struct BeatSpeedView: View {
                 Text(error).font(.caption).foregroundStyle(.red)
             }
         }
+    }
+}
+
+// MARK: - Beat grid sample reader (S9 merge glue)
+
+/// Reads raw mono Float samples for beat detection.
+/// Mirrors `WaveformGenerator`'s AVAssetReader setup but keeps the raw
+/// samples instead of reducing them to peaks. Capped at ~120 s so a
+/// long music bed cannot allocate unbounded memory.
+enum BeatGridSampleReader {
+    static func samples(for url: URL, capSeconds: Double = 120) async -> (samples: [Float], sampleRate: Double)? {
+        let asset = AVAsset(url: url)
+        guard let track = try? await asset.loadTracks(withMediaType: .audio).first else { return nil }
+        let reader: AVAssetReader
+        do { reader = try AVAssetReader(asset: asset) } catch { return nil }
+        let outputSettings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsFloatKey: true,
+            AVLinearPCMIsNonInterleaved: false,
+            AVSampleRateKey: 44100,
+            AVNumberOfChannelsKey: 1,
+        ]
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: outputSettings)
+        guard reader.canAdd(output) else { return nil }
+        reader.add(output)
+        guard reader.startReading() else { return nil }
+        let maxSamples = Int(44100 * capSeconds)
+        var samples: [Float] = []
+        samples.reserveCapacity(min(maxSamples, 44100 * 10))
+        while let sampleBuffer = output.copyNextSampleBuffer() {
+            guard let blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer) else { continue }
+            var length = 0
+            var dataPointer: UnsafeMutablePointer<Int8>?
+            let status = CMBlockBufferGetDataPointer(blockBuffer, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &length, dataPointerOut: &dataPointer)
+            guard status == kCVReturnSuccess, let ptr = dataPointer else { continue }
+            let count = length / MemoryLayout<Float>.size
+            ptr.withMemoryRebound(to: Float.self, capacity: count) { rebound in
+                samples.append(contentsOf: UnsafeBufferPointer(start: rebound, count: count))
+            }
+            if samples.count >= maxSamples { break }
+        }
+        reader.cancelReading()
+        guard !samples.isEmpty else { return nil }
+        if samples.count > maxSamples { samples = Array(samples.prefix(maxSamples)) }
+        return (samples, 44100)
     }
 }
