@@ -29,12 +29,16 @@ final class TestMediaFactory {
         } catch {
             return nil
         }
-        let videoSettings: [String: Any] = [
+        var videoSettings: [String: Any] = [
             AVVideoCodecKey: codec,
             AVVideoWidthKey: width,
             AVVideoHeightKey: height,
-            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 8_000_000],
         ]
+        // ProRes is a fixed-quality intra codec: AVAssetWriterInput throws an
+        // uncatchable NSInvalidArgumentException if AverageBitRate is set.
+        if codec != .proRes422 {
+            videoSettings[AVVideoCompressionPropertiesKey] = [AVVideoAverageBitRateKey: 8_000_000]
+        }
         let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
         videoInput.expectsMediaDataInRealTime = false
         guard writer.canAdd(videoInput) else { return nil }
