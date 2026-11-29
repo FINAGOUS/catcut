@@ -26,6 +26,10 @@ public enum ExportError: Error, LocalizedError {
     case invalidOutput(String)
     case noTimelineContent
     case exportFailed(String)
+    /// Transient: a writer input never became ready (writer stays
+    /// .writing, no error) — the virtualised runner's software encoder
+    /// intermittently stalls this way. Retryable with a fresh writer.
+    case encoderNotReady(String)
     case cancelled
     case chapterInjectionFailed(String)
     case sphericalInjectionFailed(String)
@@ -39,6 +43,7 @@ public enum ExportError: Error, LocalizedError {
         case .invalidOutput(let m): return "Invalid export output: \(m)."
         case .noTimelineContent: return "Nothing to export: the timeline has no clips."
         case .exportFailed(let m): return "Export failed: \(m)."
+        case .encoderNotReady(let m): return "Encoder not ready: \(m)."
         case .cancelled: return "Export was cancelled."
         case .chapterInjectionFailed(let m): return "Chapter muxing failed: \(m)."
         case .sphericalInjectionFailed(let m): return "Spherical metadata injection failed: \(m)."
@@ -1193,13 +1198,39 @@ public enum Exporter {
             }
             if Date() > deadline {
                 log("\(what) input never became ready within \(Int(timeoutSeconds))s (writer status: \(writer.status.rawValue), error: \(writer.error?.localizedDescription ?? "none"))")
-                throw ExportError.exportFailed("\(what) input never became ready within \(Int(timeoutSeconds))s (writer status: \(writer.status.rawValue), error: \(writer.error?.localizedDescription ?? "none"))")
+                throw ExportError.encoderNotReady("\(what) input never became ready within \(Int(timeoutSeconds))s (writer status: \(writer.status.rawValue), error: \(writer.error?.localizedDescription ?? "none"))")
             }
             try await Task.sleep(nanoseconds: 5_000_000)
         }
     }
 
     public static func export(
+        context: Context,
+        settings: ExportSettings,
+        progress: @escaping (Double) -> Void = { _ in }
+    ) async throws -> ExportReport {
+        // The virtualised runner's software encoder intermittently never
+        // signals writer-input readiness (writer stays .writing, no
+        // error) — run 46237385935: the chapters export stalled 20s and
+        // the loudness test's factory video stalled twice in the same
+        // window, while the exports before and after both passed. The S1
+        // factory works around the same stall by retrying once. Retry
+        // the whole export with a fresh writer session on that transient
+        // failure only; every other error fails immediately.
+        var lastError: Error?
+        for attempt in 1...3 {
+            do {
+                return try await exportOnce(context: context, settings: settings, progress: progress)
+            } catch ExportError.encoderNotReady(let message) {
+                lastError = ExportError.encoderNotReady(message)
+                log("export attempt \(attempt) hit encoder stall; retrying with a fresh writer session")
+                try? FileManager.default.removeItem(at: settings.outputURL)
+            }
+        }
+        throw lastError ?? ExportError.exportFailed("export failed")
+    }
+
+    private static func exportOnce(
         context: Context,
         settings: ExportSettings,
         progress: @escaping (Double) -> Void = { _ in }
