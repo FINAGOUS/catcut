@@ -203,7 +203,7 @@ private struct MediaLibraryRowView: View {
     }
 }
 
-// MARK: - Preview (playback arrives with S1 player wiring in S2; S1 keeps the shell)
+// MARK: - Preview (S2 shared render path in place; playback wiring continues in S4)
 
 public struct PreviewPanelView: View {
     @EnvironmentObject var docking: DockingManager
@@ -220,7 +220,7 @@ public struct PreviewPanelView: View {
                     Text("Canvas 1920 × 1080 · 30 fps")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.5))
-                    Text("Metal preview renderer arrives in S3; AVFoundation playback in S1/S2.")
+                    Text("Shared Metal/software render path (S2) composites the timeline; playback wiring continues in S4.")
                         .font(.caption2)
                         .foregroundStyle(.white.opacity(0.4))
                 }
@@ -353,48 +353,247 @@ private struct InspectorContentView: View {
     }
 }
 
-// MARK: - Timeline (S2)
+// MARK: - Timeline (S2: magnetic-lite lanes, playhead, trim, snap, transitions, keyframes)
 
 public struct TimelinePanelView: View {
     @EnvironmentObject var docking: DockingManager
+    @EnvironmentObject var timeline: TimelineViewModel
     public init() {}
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             PanelHeader(title: "Timeline", panel: .timeline)
-            // Ruler placeholder.
-            HStack(spacing: 0) {
-                ForEach(0..<12, id: \.self) { second in
-                    Text("00:\(String(format: "%02d", second))")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+            HStack(spacing: 6) {
+                Button("Split (⌘B)") { timeline.splitSelected() }
+                    .buttonStyle(.bordered).controlSize(.small)
+                    .disabled(timeline.selectedClipID == nil)
+                Button("Ripple Delete") { timeline.rippleDeleteSelected() }
+                    .buttonStyle(.bordered).controlSize(.small)
+                    .disabled(timeline.selectedClipID == nil)
+                Button("Q Trim") { timeline.trimStartSelectedToPlayhead() }
+                    .buttonStyle(.bordered).controlSize(.small)
+                    .disabled(timeline.selectedClipID == nil)
+                Button("W Trim") { timeline.trimEndSelectedToPlayhead() }
+                    .buttonStyle(.bordered).controlSize(.small)
+                    .disabled(timeline.selectedClipID == nil)
+                Button("Marker") { timeline.addMarkerAtPlayhead() }
+                    .buttonStyle(.bordered).controlSize(.small)
+                Toggle("Keyframes", isOn: $timeline.showKeyframeLane)
+                    .toggleStyle(.checkbox).controlSize(.small)
+                Spacer()
+                Text("Duration \(String(format: "%.1f", timeline.document.durationSeconds))s")
+                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                Slider(value: $timeline.pixelsPerSecond, in: 10...120)
+                    .frame(width: 100)
+                    .help("Timeline zoom (pixels per second)")
             }
-            // Track placeholders: V1 / A1 / A2.
-            ForEach(["V1", "A1", "A2"], id: \.self) { track in
-                HStack(spacing: 6) {
-                    Text(track)
-                        .font(.caption2)
-                        .frame(width: 28, alignment: .leading)
-                        .foregroundStyle(.secondary)
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(track == "V1" ? Color.blue.opacity(0.25) : Color.green.opacity(0.2))
-                        .frame(height: 28)
-                        .overlay(alignment: .leading) {
-                            Text(track == "V1" ? "Main storyline — empty" : "Role lane — empty")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .padding(.leading, 8)
-                        }
+            if let error = timeline.lastError {
+                Text(error).font(.caption).foregroundStyle(.red).lineLimit(1)
+            }
+            ScrollView(.horizontal, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ruler
+                    ForEach(Array(timeline.document.tracks.enumerated()), id: \.element.id) { index, track in
+                        lane(for: track, index: index)
+                    }
+                    if timeline.showKeyframeLane, let clip = timeline.selectedClip {
+                        keyframeLane(for: clip)
+                    }
                 }
+                .frame(minWidth: max(600, timeline.x(for: timeline.document.durationSeconds + 5)))
             }
             Spacer()
-            Text("Magnetic timeline, Roles, transitions, keyframes — S2")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
         }
         .padding(12)
+    }
+
+    // MARK: Ruler + playhead
+
+    private var ruler: some View {
+        ZStack(alignment: .leading) {
+            HStack(spacing: 0) {
+                Color.clear.frame(width: 120)
+                GeometryReader { geometry in
+                    ZStack(alignment: .topLeading) {
+                        Rectangle().fill(Color.secondary.opacity(0.15))
+                        ForEach(tickTimes(in: geometry.size.width), id: \.self) { time in
+                            Text(String(format: "%.0fs", time))
+                                .font(.caption2).foregroundStyle(.secondary)
+                                .offset(x: timeline.x(for: time), y: 2)
+                        }
+                        ForEach(timeline.document.markers, id: \.timeSeconds) { marker in
+                            Rectangle().fill(Color.yellow)
+                                .frame(width: 2, height: 10)
+                                .offset(x: timeline.x(for: marker.timeSeconds))
+                        }
+                        // Playhead.
+                        Rectangle().fill(Color.red)
+                            .frame(width: 2, height: 20)
+                            .offset(x: timeline.x(for: timeline.playheadSeconds))
+                    }
+                }
+            }
+            .frame(height: 20)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                timeline.scrub(to: timeline.time(for: value.location.x - 120))
+            })
+        }
+    }
+
+    private func tickTimes(in width: Double) -> [Double] {
+        let step: Double = timeline.pixelsPerSecond > 60 ? 1 : 5
+        let end = timeline.document.durationSeconds + 5
+        var times: [Double] = []
+        var t = 0.0
+        while t <= end {
+            times.append(t)
+            t += step
+        }
+        return times
+    }
+
+    // MARK: Lanes
+
+    private func lane(for track: TimelineTrack, index: Int) -> some View {
+        HStack(spacing: 0) {
+            // Track header: name + lock/mute/hide.
+            VStack(alignment: .leading, spacing: 2) {
+                Text(track.name).font(.caption2).lineLimit(1)
+                HStack(spacing: 2) {
+                    headerButton(track.locked ? "L" : "–", help: "Lock track") { timeline.toggleTrackLocked(index) }
+                    headerButton(track.muted ? "M" : "–", help: "Mute track") { timeline.toggleTrackMuted(index) }
+                    headerButton(track.hidden ? "H" : "–", help: "Hide track") { timeline.toggleTrackHidden(index) }
+                }
+            }
+            .frame(width: 120, height: 34, alignment: .leading)
+            .padding(.horizontal, 4)
+            .background(track.locked ? Color.orange.opacity(0.12) : Color.secondary.opacity(0.08))
+            // Lane body.
+            ZStack(alignment: .leading) {
+                Rectangle().fill(track.hidden ? Color.gray.opacity(0.05) : Color.secondary.opacity(0.05))
+                ForEach(clipsOnTrack(index), id: \.id) { clip in
+                    clipBlock(clip)
+                }
+                // Transition markers on main-storyline joins.
+                if index == 0 {
+                    ForEach(timeline.document.transitions, id: \.fromClipId) { transition in
+                        if let from = timeline.document.mainStoryline.first(where: { $0.id == transition.fromClipId }) {
+                            Rectangle()
+                                .fill(Color.white)
+                                .frame(width: 8, height: 8)
+                                .rotationEffect(.degrees(45))
+                                .offset(x: timeline.x(for: from.endSeconds) - 4, y: 13)
+                                .help("\(transition.kind.displayName) · \(String(format: "%.2f", transition.durationSeconds))s")
+                        }
+                    }
+                }
+                // Snap indicator.
+                if let snap = timeline.snapIndicator {
+                    Rectangle().fill(Color.yellow)
+                        .frame(width: 1.5)
+                        .offset(x: timeline.x(for: snap.time))
+                        .help("Snapped to \(snap.kind)")
+                }
+                // Playhead line across the lane.
+                Rectangle().fill(Color.red.opacity(0.7))
+                    .frame(width: 1)
+                    .offset(x: timeline.x(for: timeline.playheadSeconds))
+            }
+            .frame(height: 34)
+        }
+        .overlay(Divider(), alignment: .bottom)
+    }
+
+    private func headerButton(_ label: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(label, action: action)
+            .buttonStyle(.borderless)
+            .controlSize(.mini)
+            .frame(width: 18, height: 16)
+            .help(help)
+    }
+
+    /// Clips drawn on a track lane: main storyline on track 0, connected
+    /// clips at their absolute start, secondary clips at absolute times.
+    private func clipsOnTrack(_ trackIndex: Int) -> [S2Clip] {
+        var clips: [S2Clip] = []
+        if trackIndex == 0 {
+            clips.append(contentsOf: timeline.document.mainStoryline.filter { $0.track == trackIndex })
+        }
+        clips.append(contentsOf: timeline.document.connectedClips
+            .filter { $0.clip.track == trackIndex }
+            .map { connected in
+                var clip = connected.clip
+                clip.startSeconds = connected.absoluteStart(in: timeline.document)
+                return clip
+            })
+        clips.append(contentsOf: timeline.document.secondaryStorylines
+            .flatMap { $0.clips }
+            .filter { $0.track == trackIndex && !$0.isAdjustmentLayer })
+        return clips
+    }
+
+    private func clipBlock(_ clip: S2Clip) -> some View {
+        let isSelected = timeline.selectedClipID == clip.id
+        return ZStack(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 4)
+                .fill(clip.isAdjustmentLayer
+                    ? Color.purple.opacity(0.35)
+                    : clip.role == "music" ? Color.green.opacity(0.35)
+                    : clip.role == "dialogue" ? Color.blue.opacity(0.35)
+                    : Color.orange.opacity(0.35))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 4)
+                        .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 2))
+            Text(clip.name)
+                .font(.caption2)
+                .lineLimit(1)
+                .padding(.leading, 6)
+            // Trim handles on the selected clip.
+            if isSelected {
+                HStack(spacing: 0) {
+                    Rectangle().fill(Color.accentColor.opacity(0.6)).frame(width: 6)
+                        .gesture(DragGesture().onEnded { value in
+                            let time = timeline.time(for: value.location.x + timeline.x(for: clip.startSeconds))
+                            timeline.trimStart(clipId: clip.id, to: time)
+                        })
+                    Spacer()
+                    Rectangle().fill(Color.accentColor.opacity(0.6)).frame(width: 6)
+                        .gesture(DragGesture().onEnded { value in
+                            let time = timeline.time(for: value.location.x + timeline.x(for: clip.startSeconds))
+                            timeline.trimEnd(clipId: clip.id, to: time)
+                        })
+                }
+            }
+        }
+        .frame(width: max(4, timeline.clipRect(for: clip).width), height: 28)
+        .offset(x: timeline.x(for: clip.startSeconds))
+        .onTapGesture { timeline.selectClip(id: clip.id) }
+        .help("\(clip.name) · \(clip.role) · \(String(format: "%.2f", clip.durationSeconds))s")
+    }
+
+    // MARK: Keyframe lane
+
+    private func keyframeLane(for clip: S2Clip) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Keyframes: \(clip.name)")
+                .font(.caption2).foregroundStyle(.secondary)
+            HStack(spacing: 0) {
+                Color.clear.frame(width: 120)
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(Color.secondary.opacity(0.08)).frame(height: 24)
+                    ForEach(KeyframeProperty.allCases, id: \.self) { property in
+                        let dots = timeline.keyframeDots(for: clip, property: property, laneWidth: clip.durationSeconds * timeline.pixelsPerSecond)
+                        ForEach(Array(dots.enumerated()), id: \.offset) { _, dot in
+                            Circle().fill(Color.accentColor)
+                                .frame(width: 7, height: 7)
+                                .offset(x: dot.x, y: dot.y + 8)
+                        }
+                    }
+                }
+                .frame(height: 24)
+            }
+        }
     }
 }
 
@@ -402,6 +601,7 @@ public struct TimelinePanelView: View {
 
 public struct ContentView: View {
     @EnvironmentObject var docking: DockingManager
+    @StateObject private var timeline = TimelineViewModel()
 
     public init() {}
 
@@ -435,6 +635,7 @@ public struct ContentView: View {
                 Divider()
                 TimelinePanelView()
                     .frame(height: 240)
+                    .environmentObject(timeline)
             }
         }
         .toolbar {
