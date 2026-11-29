@@ -10,6 +10,18 @@ import XCTest
 // on the runner; callers turn that into XCTSkip — never a fake pass.
 
 final class TestMediaFactory {
+    /// Waits until a writer input can accept more data, giving up after
+    /// 30 s (a stuck encoder must fail the factory — returning nil turns
+    /// into XCTSkip — instead of hanging the test run forever).
+    private static func waitUntilReady(_ input: AVAssetWriterInput) async -> Bool {
+        let deadline = Date().addingTimeInterval(30)
+        while !input.isReadyForMoreMediaData {
+            if Date() > deadline { return false }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        return true
+    }
+
     /// Writes a video file. `includeAudio` adds a 440 Hz AAC tone track.
     static func makeVideo(
         url: URL,
@@ -71,9 +83,7 @@ final class TestMediaFactory {
         let totalFrames = Int(durationSeconds * Double(frameRate))
         var audioFrame: Int64 = 0
         for frameIndex in 0..<totalFrames {
-            while !videoInput.isReadyForMoreMediaData {
-                try await Task.sleep(nanoseconds: 5_000_000)
-            }
+            guard await waitUntilReady(videoInput) else { return nil }
             guard let pixelBuffer = makePixelBuffer(width: width, height: height, pixelFormat: pixelFormat) else {
                 return nil
             }
@@ -82,9 +92,7 @@ final class TestMediaFactory {
             if let audioInput {
                 let frameEndSample = Int64(frameIndex + 1) * 44100 / Int64(frameRate)
                 while audioFrame < frameEndSample {
-                    while !audioInput.isReadyForMoreMediaData {
-                        try await Task.sleep(nanoseconds: 5_000_000)
-                    }
+                    guard await waitUntilReady(audioInput) else { return nil }
                     let chunk = min(1024, Int(frameEndSample - audioFrame))
                     guard let sample = makeToneSampleBuffer(
                         startFrame: audioFrame, frameCount: chunk, frequency: 440) else { return nil }
@@ -127,9 +135,7 @@ final class TestMediaFactory {
         let totalSamples = Int(durationSeconds * 44100)
         var written = 0
         while written < totalSamples {
-            while !audioInput.isReadyForMoreMediaData {
-                try await Task.sleep(nanoseconds: 5_000_000)
-            }
+            guard await waitUntilReady(audioInput) else { return nil }
             let chunk = min(1024, totalSamples - written)
             guard let sample = makeToneSampleBuffer(
                 startFrame: Int64(written), frameCount: chunk, frequency: 440) else { return nil }
