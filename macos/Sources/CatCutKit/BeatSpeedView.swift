@@ -91,9 +91,12 @@ public final class BeatSpeedViewModel: ObservableObject {
         }
         isDetectingBeats = true
         defer { isDetectingBeats = false }
-        guard let (samples, sampleRate) = await Task.detached {
+        // Hoisted out of the guard: a trailing closure in a guard
+        // condition hides the `else` from the parser.
+        let read = await Task.detached {
             await BeatGridSampleReader.samples(for: mediaURL)
-        }.value else {
+        }.value
+        guard let (samples, sampleRate) = read else {
             lastError = "Could not read audio from the selected clip."
             return
         }
