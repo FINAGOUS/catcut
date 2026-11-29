@@ -13,6 +13,10 @@ public enum BackgroundTaskKind: String, Codable {
     case transcode
     case thumbnail
     case waveform
+    case optimizedMedia
+    /// S8: background render (plan §1.1-5) — a real task kind, queued
+    /// with progress/cancel/done/failed like the others.
+    case render
 }
 
 public enum BackgroundTaskState: String, Codable {
