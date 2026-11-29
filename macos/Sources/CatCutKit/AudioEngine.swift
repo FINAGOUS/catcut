@@ -602,9 +602,13 @@ public enum Ducker {
     /// Returns the ducked music (same length as `music`).
     public static func process(music: [Float], voice: [Float], sampleRate: Double, settings: DuckingSettings) -> [Float] {
         guard settings.enabled, !music.isEmpty else { return music }
-        let attackCoef = exp(-1.0 / max(1, settings.attackSeconds * sampleRate))
-        let releaseCoef = exp(-1.0 / max(1, settings.releaseSeconds * sampleRate))
         let block = max(1, Int(0.01 * sampleRate))
+        // One-pole coefficients PER BLOCK (the smoother runs once per
+        // 10 ms block, not once per sample — the per-sample coefficient
+        // made the effective attack/release 480x too slow, so a 0.6 s
+        // voice burst only reached ~0.6 dB of reduction).
+        let attackCoef = exp(-Double(block) / max(1, settings.attackSeconds * sampleRate))
+        let releaseCoef = exp(-Double(block) / max(1, settings.releaseSeconds * sampleRate))
         var out = [Float](repeating: 0, count: music.count)
         var currentReductionDb = 0.0
         var i = 0
@@ -1032,7 +1036,9 @@ public enum BeatDetector {
             let prev = k > 0 ? onsets[k - 1] : -Double.greatestFiniteMagnitude
             let next = k + 1 < onsets.count ? onsets[k + 1] : -Double.greatestFiniteMagnitude
             guard onsets[k] >= threshold, onsets[k] >= prev, onsets[k] >= next else { continue }
-            let t = Double(k * hop) / sampleRate
+            // onsets[k] is the rise INTO frame k+1, so its time is
+            // (k+1)*hop, not k*hop (the old k*hop was one hop early).
+            let t = Double((k + 1) * hop) / sampleRate
             guard t - lastPicked >= 0.15 else { continue }
             rawOnsetTimes.append(t)
             lastPicked = t
@@ -1043,8 +1049,15 @@ public enum BeatDetector {
         // offset, so inter-onset intervals stay exact (this is what
         // makes the BPM error 0.00 on a synthetic click train).
         let onsetTimes = rawOnsetTimes.map { t -> Double in
-            let lo = max(0, Int((t * sampleRate).rounded()) - hop)
-            let hi = min(samples.count - 1, Int((t * sampleRate).rounded()) + frame)
+            // The envelope rise leads the click by up to a frame (a frame
+            // overlapping the click's start already has elevated energy),
+            // so the window must extend a full frame + hop past the picked
+            // time or it misses the click entirely and returns the
+            // window's left edge (the old [center-hop, center+frame]
+            // window did exactly that: first beat 0.4587 s, BPM 119.68).
+            let center = Int((t * sampleRate).rounded())
+            let lo = max(0, center - hop)
+            let hi = min(samples.count - 1, center + frame + hop)
             var bestIndex = lo
             var bestValue: Float = 0
             for i in lo...hi {
@@ -1170,7 +1183,12 @@ public enum AudioAligner {
         guard !reference.isEmpty, !other.isEmpty else {
             return Result(offsetSeconds: 0, confidence: 0, reliable: false)
         }
-        // Coarse: 10 ms RMS envelopes, cross-correlate over ±2 s.
+        // Coarse: 10 ms RMS envelopes, MEAN-REMOVED normalised
+        // cross-correlation over +/-2 s. Mean removal is essential: the
+        // RMS envelope of stationary noise is near-constant, so a raw
+        // dot product is ~1 at every lag and cannot discriminate at all
+        // (the old code reported confidence 0.9997 for uncorrelated
+        // noise). After mean removal only the fluctuations correlate.
         let envWindow = max(1, Int(0.01 * sampleRate))
         func envelope(_ s: [Float]) -> [Double] {
             var out: [Double] = []
@@ -1184,66 +1202,71 @@ public enum AudioAligner {
             }
             return out
         }
-        let refEnv = envelope(reference)
-        let otherEnv = envelope(other)
+        func meanRemoved(_ e: [Double]) -> [Double] {
+            let m = e.reduce(0, +) / Double(max(1, e.count))
+            return e.map { $0 - m }
+        }
+        let refEnv = meanRemoved(envelope(reference))
+        let otherEnv = meanRemoved(envelope(other))
+        let refEnvEnergy = refEnv.reduce(0) { $0 + $1 * $1 }
+        let otherEnvEnergy = otherEnv.reduce(0) { $0 + $1 * $1 }
         let maxLagBins = Int(2.0 / 0.01)
         var bestLag = 0
-        var bestScore = -Double.greatestFiniteMagnitude
-        var bestNorm = 0.0
+        var bestCoarse = -Double.greatestFiniteMagnitude
+        let denom = sqrt(max(1e-12, refEnvEnergy * otherEnvEnergy))
         for lag in -maxLagBins...maxLagBins {
             var score = 0.0
-            var norm = 0.0
-            var n = 0
             for k in 0..<refEnv.count {
                 let j = k + lag
                 guard j >= 0, j < otherEnv.count else { continue }
                 score += refEnv[k] * otherEnv[j]
-                norm += refEnv[k] * refEnv[k] + otherEnv[j] * otherEnv[j]
-                n += 1
             }
-            guard n > 10, norm > 0 else { continue }
-            let normalized = score / (norm / 2)
-            if normalized > bestScore {
-                bestScore = normalized
-                bestLag = lag
-                bestNorm = normalized
-            }
+            let ncc = score / denom
+            if ncc > bestCoarse { bestCoarse = ncc; bestLag = lag }
         }
-        _ = bestNorm
-        // bestScore here is a correlation-like 0…1 value only when the
-        // signals are identical up to a shift; use it as the confidence.
         let coarseOffset = Double(bestLag) * 0.01
-        // Fine: sample-level correlation of raw samples ±20 ms around the
-        // coarse offset, same sign convention as the coarse pass
-        // (other[k + shift] aligns to reference[k]).
-        let fineWindow = Int(0.02 * sampleRate)
+        // Fine: sample-level normalised correlation on a 0.25 s window
+        // centred in the reference (avoids the shifted edges), +/-20 ms
+        // around the coarse offset, same sign convention as the coarse
+        // pass (other[k + shift] aligns to reference[k]). Stride 4
+        // first, then +/-4 samples at stride 1: full-length
+        // correlation in a debug build took ~26 s for four alignments.
+        let winLen = min(reference.count, max(1024, Int(0.25 * sampleRate)))
+        let winStart = max(0, (reference.count - winLen) / 2)
         let coarseShift = Int((coarseOffset * sampleRate).rounded())
-        var fineBest = 0
-        var fineScore = -Double.greatestFiniteMagnitude
-        var fineNorm = 0.0
-        for shift in (coarseShift - fineWindow)...(coarseShift + fineWindow) {
+        let fineWindow = Int(0.02 * sampleRate)
+        func fineScore(shift: Int, stride: Int) -> Double {
             var score = 0.0
             var norm = 0.0
             var n = 0
-            for k in stride(from: 0, to: reference.count, by: 4) {
+            var k = winStart
+            while k < winStart + winLen {
                 let j = k + shift
-                guard j >= 0, j < other.count else { continue }
-                score += Double(reference[k]) * Double(other[j])
-                norm += Double(reference[k]) * Double(reference[k])
-                n += 1
+                if j >= 0, j < other.count {
+                    score += Double(reference[k]) * Double(other[j])
+                    norm += Double(reference[k]) * Double(reference[k])
+                    n += 1
+                }
+                k += stride
             }
-            guard n > 100, norm > 0 else { continue }
-            let normalized = score / norm
-            if normalized > fineScore {
-                fineScore = normalized
-                fineBest = shift
-                fineNorm = normalized
-            }
+            guard n > 100, norm > 0 else { return -1 }
+            return score / norm
         }
-        _ = fineNorm
+        var fineBest = coarseShift
+        var fineBestScore = -Double.greatestFiniteMagnitude
+        for shift in (coarseShift - fineWindow)...(coarseShift + fineWindow) {
+            let s = fineScore(shift: shift, stride: 4)
+            if s > fineBestScore { fineBestScore = s; fineBest = shift }
+        }
+        for shift in (fineBest - 4)...(fineBest + 4) {
+            let s = fineScore(shift: shift, stride: 1)
+            if s > fineBestScore { fineBestScore = s; fineBest = shift }
+        }
         let offset = Double(fineBest) / sampleRate
-        // Confidence: coarse correlation, clamped to 0…1.
-        let confidence = min(1, max(0, bestScore))
+        // Confidence is the fine (sample-domain) correlation peak: ~1
+        // for a true copy, ~0 for uncorrelated audio. The coarse
+        // envelope correlation cannot be trusted for this (see above).
+        let confidence = min(1, max(0, fineBestScore))
         return Result(offsetSeconds: offset, confidence: confidence, reliable: confidence >= 0.5)
     }
 }
