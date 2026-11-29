@@ -406,7 +406,9 @@ final class S7Tests: XCTestCase {
         let first = manager.start(settings: fakeSettings(), context: fakeContext()) { _, _, _ in report }
         let second = manager.start(settings: fakeSettings(), context: fakeContext()) { _, _, _ in report }
         XCTAssertNotEqual(first, second)
-        XCTAssertEqual(await waitForJob(manager, id: first), .done(report: report))
-        XCTAssertEqual(await waitForJob(manager, id: second), .done(report: report))
+        let firstState = await waitForJob(manager, id: first)
+        XCTAssertEqual(firstState, .done(report: report))
+        let secondState = await waitForJob(manager, id: second)
+        XCTAssertEqual(secondState, .done(report: report))
     }
 }
