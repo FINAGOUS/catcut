@@ -320,6 +320,69 @@ public final class AIAutomationViewModel: ObservableObject {
         }
     }
 
+    // MARK: 7b. Script-to-video with TTS narration
+
+    /// Assembles the script with real TTS narration: each line is
+    /// synthesized (system voice, no cloud), its measured duration drives
+    /// the segment length, and the WAV lands as a narration-role audio
+    /// clip connected to its segment. A synthesis failure leaves the
+    /// timeline untouched and reports the line — no silent fake audio.
+    public func assembleScriptWithNarration(language: String = ScriptToVideoTTS.defaultLanguage) async {
+        guard let timeline else {
+            status = "No timeline open."
+            return
+        }
+        let lines = scriptText
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .map { ScriptLine(text: $0) }
+        guard !lines.isEmpty else {
+            status = "Script-to-video: the script is empty."
+            return
+        }
+        isRunning = true
+        defer { isRunning = false }
+        let outputDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CatCut-script-tts", isDirectory: true)
+        do {
+            let result = try await ScriptToVideoTTS.assemble(
+                lines: lines, language: language, outputDirectory: outputDir)
+            let base = timeline.document.durationSeconds
+            for var clip in result.document.mainStoryline {
+                clip.startSeconds += base
+                try timeline.document.appendMain(clip)
+            }
+            for marker in result.document.markers {
+                timeline.document.markers.append(TimelineMarker(
+                    timeSeconds: marker.timeSeconds + base, text: marker.text))
+            }
+            // Narration track in the OPEN timeline (not the result's
+            // track index — the open timeline may already have one).
+            let narrationTrackIndex: Int
+            if let existing = timeline.document.tracks.firstIndex(where: { $0.kind == .audio && $0.role == "narration" }) {
+                narrationTrackIndex = existing
+            } else {
+                timeline.document.tracks.append(TimelineTrack(name: "A4 · Narration", kind: .audio, role: "narration"))
+                narrationTrackIndex = timeline.document.tracks.count - 1
+            }
+            for connected in result.document.connectedClips {
+                var clip = connected.clip
+                clip.track = narrationTrackIndex
+                try timeline.document.addConnectedClip(ConnectedClip(
+                    clip: clip, anchorClipId: connected.anchorClipId,
+                    anchorTimeSeconds: connected.anchorTimeSeconds,
+                    offsetSeconds: connected.offsetSeconds))
+            }
+            if let library = docking?.mediaLibrary {
+                library.items.append(contentsOf: ScriptToVideoTTS.mediaItems(for: result.narrations))
+            }
+            status = "Script-to-video + TTS: \(result.narrations.count) narration clip(s), \(String(format: "%.1f", result.totalDurationSeconds)) s, appended at \(String(format: "%.1f", base)) s. Narration audio is real system-voice synthesis, on the narration role."
+        } catch {
+            status = error.localizedDescription
+        }
+    }
+
     // MARK: 8. Object tracking
 
     public func trackObject() async {
@@ -547,6 +610,8 @@ public struct AIAutomationPanelView: View {
                         Text("One line per segment. Durations are estimated from character count (≈4.5 chars/s); snap to beats when a beat grid is available.")
                             .font(.caption).foregroundStyle(.secondary)
                         Button("Assemble into timeline") { viewModel.assembleScript() }
+                        Button("Assemble with TTS narration") { Task { await viewModel.assembleScriptWithNarration() } }
+                            .disabled(viewModel.isRunning)
                     }
 
                     section("Object tracking") {
