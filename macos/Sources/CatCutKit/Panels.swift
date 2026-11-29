@@ -27,7 +27,8 @@ struct PanelHeader: View {
     }
 }
 
-// MARK: - Media Library (S1)
+// MARK: - Media Library (S1; S9a: bins / keywords / ratings / smart
+// selects / metadata / ALE / subclips / archive / optimized media)
 
 public struct MediaLibraryPanelView: View {
     @EnvironmentObject var docking: DockingManager
@@ -37,7 +38,7 @@ public struct MediaLibraryPanelView: View {
         VStack(alignment: .leading, spacing: 8) {
             PanelHeader(title: "Media Library", panel: .mediaLibrary)
             if let library = docking.mediaLibrary {
-                MediaLibraryContentView(library: library)
+                MediaLibraryContentView(library: library, timeline: docking.timeline)
             } else {
                 Text("Media library not ready.")
                     .foregroundStyle(.secondary)
@@ -49,7 +50,15 @@ public struct MediaLibraryPanelView: View {
 
 private struct MediaLibraryContentView: View {
     @ObservedObject var library: MediaLibraryStore
+    var timeline: TimelineViewModel?
+    @StateObject private var viewModel: MediaLibraryPanelViewModel
     @State private var importError: ImportFailure?
+
+    init(library: MediaLibraryStore, timeline: TimelineViewModel? = nil) {
+        _library = ObservedObject(wrappedValue: library)
+        self.timeline = timeline
+        _viewModel = StateObject(wrappedValue: MediaLibraryPanelViewModel(library: library))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -64,16 +73,40 @@ private struct MediaLibraryContentView: View {
                 .frame(width: 150)
                 Spacer()
             }
-            if library.items.isEmpty {
-                Text("No media yet. Import a file or drop one here.")
+            // S9a: optimized media is a playback override, not a third
+            // playback source — export still always uses the original.
+            HStack {
+                Toggle("Optimized playback", isOn: $library.preferOptimizedMedia)
+                    .help("When on, clips with ready optimized media play from the optimized file instead of proxy/original.")
+                Spacer()
+            }
+            if let item = viewModel.selectedItem {
+                Text("Optimized: \(viewModel.optimizedStatusText(for: item))")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            if viewModel.filteredItems.isEmpty {
+                Text(library.items.isEmpty
+                     ? "No media yet. Import a file or drop one here."
+                     : "No clips match this filter.")
                     .foregroundStyle(.secondary)
             } else {
-                List(library.items, id: \.id, selection: $library.selectedItemID) { item in
+                List(viewModel.filteredItems, id: \.id, selection: $library.selectedItemID) { item in
                     MediaLibraryRowView(item: item, library: library)
                 }
                 .listStyle(.plain)
             }
-            // Background tasks (proxy / transcode / thumbnail / waveform).
+            binsSection
+            detailsSection
+            smartSelectsSection
+            libraryActionsSection
+            if let message = viewModel.lastMessage {
+                Text(message).font(.caption).foregroundStyle(.secondary)
+            }
+            if let error = viewModel.lastErrorMessage {
+                Text(error).font(.caption).foregroundStyle(.red)
+            }
+            // Background tasks (proxy / transcode / thumbnail / waveform / optimized).
             let running = library.backgroundTasks.filter { $0.state == .running }
             if !running.isEmpty {
                 Divider()
@@ -91,10 +124,9 @@ private struct MediaLibraryContentView: View {
                 }
             }
             Spacer()
-            Text("Bins · keywords · ratings · smart selects — managed by libraryManager; optimized media and cache quota run as background tasks")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
         }
+        .onAppear { viewModel.refreshMetadataDraft() }
+        .onChange(of: library.selectedItemID) { viewModel.refreshMetadataDraft() }
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             for provider in providers {
                 _ = provider.loadObject(ofClass: URL.self) { object, _ in
@@ -128,6 +160,262 @@ private struct MediaLibraryContentView: View {
         }
     }
 
+    // MARK: Bins
+
+    private var binsSection: some View {
+        DisclosureGroup("Bins (\(viewModel.manager.bins.count))") {
+            VStack(alignment: .leading, spacing: 6) {
+                Picker("Show", selection: Binding(
+                    get: { viewModel.binFilter },
+                    set: { viewModel.selectBinFilter($0) }
+                )) {
+                    Text("All media").tag(MediaLibraryBinFilter.all)
+                    Text("Library root").tag(MediaLibraryBinFilter.root)
+                    ForEach(viewModel.manager.bins, id: \.id) { bin in
+                        Text(bin.name).tag(MediaLibraryBinFilter.bin(bin.id))
+                    }
+                }
+                .pickerStyle(.menu)
+                HStack {
+                    TextField("New bin name", text: $viewModel.newBinName)
+                    Button("Add") { viewModel.createBin() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+                if case .bin = viewModel.binFilter {
+                    HStack {
+                        TextField("Rename bin", text: $viewModel.renameBinName)
+                        Button("Rename") { viewModel.renameSelectedBin() }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        Button("Delete", role: .destructive) { viewModel.deleteSelectedBin() }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                    }
+                }
+                if viewModel.selectedItem != nil {
+                    Picker("Bin for selected clip", selection: Binding<UUID?>(
+                        get: { viewModel.selectedItem?.binID },
+                        set: { viewModel.moveSelectedItem(toBin: $0) }
+                    )) {
+                        Text("Library root").tag(nil as UUID?)
+                        ForEach(viewModel.manager.bins, id: \.id) { bin in
+                            Text(bin.name).tag(bin.id as UUID?)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+            }
+        }
+    }
+
+    // MARK: Selected clip details
+
+    private var detailsSection: some View {
+        DisclosureGroup("Selected clip") {
+            if let item = viewModel.selectedItem {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(item.name).font(.headline).lineLimit(2)
+                    HStack(spacing: 6) {
+                        Picker("Rating", selection: Binding(
+                            get: { viewModel.selectedItem?.rating ?? 0 },
+                            set: { viewModel.setRatingForSelected($0) }
+                        )) {
+                            ForEach(0...5, id: \.self) { value in
+                                Text(value == 0 ? "No rating" : "\(value) ★").tag(value)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        Button(item.isFavorite ? "★ Favorite" : "☆ Favorite") {
+                            viewModel.toggleFavoriteForSelected()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                    Text("Keywords").font(.caption).foregroundStyle(.secondary)
+                    if item.keywords.isEmpty {
+                        Text("No keywords yet.").font(.caption2).foregroundStyle(.tertiary)
+                    } else {
+                        FlowKeywordRow(
+                            keywords: item.keywords,
+                            onRemove: { viewModel.removeKeywordFromSelected($0) }
+                        )
+                    }
+                    HStack {
+                        TextField("Add keyword", text: $viewModel.newKeyword)
+                        Button("Add") { viewModel.addKeywordToSelected() }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                    }
+                    Text("Metadata").font(.caption).foregroundStyle(.secondary)
+                    TextField("Scene", text: Binding(
+                        get: { viewModel.metadataDraft.scene ?? "" },
+                        set: { viewModel.metadataDraft.scene = $0 }
+                    ))
+                    TextField("Take", text: Binding(
+                        get: { viewModel.metadataDraft.take ?? "" },
+                        set: { viewModel.metadataDraft.take = $0 }
+                    ))
+                    TextField("Notes", text: Binding(
+                        get: { viewModel.metadataDraft.notes ?? "" },
+                        set: { viewModel.metadataDraft.notes = $0 }
+                    ))
+                    Button("Save metadata") { viewModel.saveMetadata() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    Divider()
+                    Text("Optimized media").font(.caption).foregroundStyle(.secondary)
+                    Picker("Kind", selection: $viewModel.optimizedKind) {
+                        ForEach(OptimizedMediaKind.allCases, id: \.self) { kind in
+                            Text(kind.displayName).tag(kind)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    if viewModel.optimizedKind == .dnxhr {
+                        Text(OptimizedMediaManager.dnxhrUnavailableReason)
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                    }
+                    HStack {
+                        Button("Generate optimized media") {
+                            viewModel.generateOptimizedMediaForSelected()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        Spacer()
+                        Text(viewModel.optimizedStatusText(for: item))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Divider()
+                    Text("Subclips").font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        TextField("In (s)", text: $viewModel.subclipInText)
+                        TextField("Out (s)", text: $viewModel.subclipOutText)
+                        TextField("Name (optional)", text: $viewModel.subclipName)
+                    }
+                    Button("Create subclip") { viewModel.createSubclipForSelected() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    ForEach(viewModel.subclipsForSelected(), id: \.id) { subclip in
+                        HStack {
+                            Text("\(subclip.name) (\(String(format: "%.2f", subclip.durationSeconds))s)")
+                                .font(.caption)
+                                .lineLimit(1)
+                            Spacer()
+                            Button("Add to timeline") {
+                                if let timeline {
+                                    viewModel.insertSubclipIntoTimeline(subclip, into: timeline)
+                                }
+                            }
+                            .buttonStyle(.borderless)
+                            .controlSize(.small)
+                            .disabled(timeline == nil)
+                        }
+                    }
+                }
+            } else {
+                Text("Select a clip to edit its keywords, rating, metadata, optimized media and subclips.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    // MARK: Smart selects
+
+    private var smartSelectsSection: some View {
+        DisclosureGroup("Smart selects (\(viewModel.manager.smartSelects.count))") {
+            VStack(alignment: .leading, spacing: 6) {
+                if viewModel.manager.smartSelects.isEmpty {
+                    Text("No smart selects yet.").font(.caption2).foregroundStyle(.tertiary)
+                }
+                ForEach(viewModel.manager.smartSelects, id: \.id) { select in
+                    HStack {
+                        Button(select.name) { viewModel.selectSmartSelect(select.id) }
+                            .buttonStyle(.borderless)
+                        Spacer()
+                        if viewModel.selectedSmartSelectID == select.id {
+                            Text("active").font(.caption2).foregroundStyle(.secondary)
+                        }
+                        Button("Delete", role: .destructive) {
+                            viewModel.deleteSmartSelect(id: select.id)
+                        }
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
+                    }
+                }
+                if viewModel.selectedSmartSelectID != nil {
+                    Button("Show all media") { viewModel.selectSmartSelect(nil) }
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
+                }
+                TextField("Smart select name", text: $viewModel.smartSelectName)
+                Picker("Matches", selection: $viewModel.smartSelectKind) {
+                    ForEach(SmartSelectDraftKind.allCases, id: \.self) { kind in
+                        Text(kind.displayName).tag(kind)
+                    }
+                }
+                .pickerStyle(.menu)
+                if viewModel.smartSelectKind == .keyword {
+                    TextField("Keyword", text: $viewModel.smartSelectKeyword)
+                }
+                if viewModel.smartSelectKind == .ratingAtLeast {
+                    Stepper("Rating ≥ \(viewModel.smartSelectMinRating)",
+                            value: $viewModel.smartSelectMinRating, in: 1...5)
+                }
+                Button("Create smart select") { viewModel.createSmartSelect() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
+        }
+    }
+
+    // MARK: Library actions
+
+    private var libraryActionsSection: some View {
+        DisclosureGroup("Library actions") {
+            VStack(alignment: .leading, spacing: 6) {
+                Button("Export ALE…") { exportALE() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                Button("Consolidate media…") {
+                    pickDirectory(title: "Choose a folder to consolidate media into") {
+                        viewModel.consolidate(to: $0)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                Button("Archive…") {
+                    pickDirectory(title: "Choose a folder to archive into") {
+                        viewModel.archive(to: $0)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                Button("Back up…") {
+                    pickDirectory(title: "Choose a folder to back up into") {
+                        viewModel.backup(to: $0)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                Button("Relink offline media…") {
+                    pickDirectory(title: "Choose a folder to search for offline media") {
+                        viewModel.relink(from: $0)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                Text("Archive copies media + a manifest; the project file is not included from this panel. Relink matches offline clips by filename.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+    }
+
+    // MARK: File panels
+
     private func pickFiles() {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
@@ -145,6 +433,56 @@ private struct MediaLibraryContentView: View {
                 if let error = library.lastImportError {
                     importError = error
                 }
+            }
+        }
+    }
+
+    private func pickDirectory(title: String, action: @escaping (URL) -> Void) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.message = title
+        panel.begin { response in
+            guard response == .OK, let url = panel.urls.first else { return }
+            // The panel callback is not MainActor-isolated; hop back so
+            // the view-model call runs on the main actor.
+            Task { @MainActor in action(url) }
+        }
+    }
+
+    private func exportALE() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Media.ale"
+        panel.allowedContentTypes = [UTType(filenameExtension: "ale")].compactMap { $0 }
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor in
+                do {
+                    try viewModel.exportALE(to: url)
+                } catch {
+                    viewModel.lastErrorMessage = "ALE export failed: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+}
+
+/// Keyword chips that wrap: each chip is a button that removes the keyword.
+private struct FlowKeywordRow: View {
+    var keywords: [String]
+    var onRemove: (String) -> Void
+
+    var body: some View {
+        // Wrapping layout without a custom Layout: a vertical stack of
+        // horizontal rows is overkill for a chip list, so chips flow in a
+        // flexible grid that wraps on its own.
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 4)], alignment: .leading, spacing: 4) {
+            ForEach(keywords, id: \.self) { keyword in
+                Button("\(keyword) ×") { onRemove(keyword) }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("Remove keyword “\(keyword)”")
             }
         }
     }
@@ -170,6 +508,14 @@ private struct MediaLibraryRowView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name).lineLimit(1)
                 HStack(spacing: 6) {
+                    if item.isFavorite {
+                        Text("★").font(.caption2).foregroundStyle(.yellow)
+                    }
+                    if item.rating > 0 {
+                        Text(String(repeating: "★", count: item.rating))
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                    }
                     if let duration = item.durationSeconds {
                         Text(String(format: "%.1fs", duration)).font(.caption2)
                     }
@@ -177,6 +523,7 @@ private struct MediaLibraryRowView: View {
                         Text(codec).font(.caption2).foregroundStyle(.secondary)
                     }
                     proxyBadge
+                    optimizedBadge
                 }
             }
             Spacer()
@@ -199,6 +546,20 @@ private struct MediaLibraryRowView: View {
             Text("Proxy cancelled").font(.caption2).foregroundStyle(.secondary)
         case .notStarted:
             Text("Proxy queued").font(.caption2).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var optimizedBadge: some View {
+        switch library.optimizedStatus(for: item) {
+        case .ready:
+            Text("Optimized").font(.caption2).foregroundStyle(.green)
+        case .generating(let progress):
+            Text("Optimized \(Int(progress * 100))%").font(.caption2).foregroundStyle(.orange)
+        case .failed, .unavailable:
+            Text("Optimized failed").font(.caption2).foregroundStyle(.red)
+        case .notStarted:
+            EmptyView()
         }
     }
 }
