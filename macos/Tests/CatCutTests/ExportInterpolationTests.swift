@@ -212,7 +212,7 @@ final class ExportInterpolationTests: XCTestCase {
 
     func testRealExportInterpolatedFrameCount() async throws {
         let url = try await s8VideoURL(duration: 1.0)
-        let item = try await MediaImporter.importFile(url: url)
+        let item = try await MediaImporter.importFile(url: url).item
         let doc = try s8DocumentForItem(item, duration: 1.0)
         let outURL = dir.appendingPathComponent("interp-20fps.mp4")
         let settings = ExportSettings(
