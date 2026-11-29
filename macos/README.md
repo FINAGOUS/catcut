@@ -1,4 +1,4 @@
-# CatCut macOS — native rewrite (S4 audio, subtitles & export)
+# CatCut macOS — native rewrite (S5 recording)
 
 Swift + SwiftUI/AppKit + AVFoundation + VideoToolbox + Metal + Core Audio.
 Zero third-party dependencies. macOS 14+, arm64. No decompiling, no copied
@@ -27,7 +27,9 @@ macos/
       Docking.swift              AppKit docking manager + workspace presets
       Panels.swift               Four-zone shell: Media Library / Preview / Inspector / Timeline
       NativeBuffer.swift         Stride-derived native buffers (MemoryLayout<T>.stride)
-  Tests/CatCutTests/             ProjectModelTests / DockingTests / NativeBufferTests
+      Recording.swift            ScreenCaptureKit recording (display/window/region, camera PiP overlay, mic + system audio, pause/resume, markers, per-recording diagnostics)
+      RecordingPanels.swift      Recording panel + view model (source picker, start/pause/stop, live marker button, elapsed time, insert into timeline)
+  Tests/CatCutTests/             ProjectModelTests / DockingTests / NativeBufferTests / RecordingTests
 ```
 
 ## Project format (.catcut v1, shared with v2)
@@ -75,8 +77,14 @@ H.264/H.265/ProRes, four bitrate tiers), export dialog, batch queue,
 custom presets (JSON), pseudo-HDR preset, MP4 chapter muxing and
 Spherical V2 injection that survives muxing. Auto-subtitle is a hook
 only (honest error — no transcriber model is bundled); de-reverb v1
-is not done (throws, by design). Still to come: S5 recording, S6 AI,
-S7 final regression.
+is not done (throws, by design).
+S5 recording is done: ScreenCaptureKit screen/window/region capture,
+camera picture-in-picture overlay (rounded corners), microphone +
+system audio, pause/resume with gapless output timestamps, tap-to-mark
+markers onto the timeline, a per-recording diagnostics JSON next to
+each file, and a recording panel wired into the docking shell;
+recordings import through the S1 media pipeline (probe + proxy +
+thumbnail + waveform). Still to come: S6 AI, S7 final regression.
 
 ## CI
 
