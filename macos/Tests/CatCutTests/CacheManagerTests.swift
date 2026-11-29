@@ -205,7 +205,8 @@ final class CacheManagerTests: XCTestCase {
         let report = await store.cacheUsage()
         XCTAssertEqual(report.totalBytes, 1234)
         XCTAssertEqual(report.perCategory[.proxies], 1234)
-        XCTAssertNil(await store.cacheVolumeWarning(), "temp-dir cache is local: no warning")
+        let volumeWarning = await store.cacheVolumeWarning()
+        XCTAssertNil(volumeWarning, "temp-dir cache is local: no warning")
         // Quota enforcement through the store removes the over-quota file.
         let storeManager = await store.cacheManager
         storeManager.quotaBytes = 100
