@@ -341,6 +341,7 @@ public final class SubtitlePanelViewModel: ObservableObject {
 
 public struct SubtitlePanelView: View {
     @StateObject private var model = SubtitlePanelViewModel()
+    @EnvironmentObject var docking: DockingManager
 
     public init() {}
 
@@ -368,7 +369,13 @@ public struct SubtitlePanelView: View {
             }
             .pickerStyle(.segmented)
             TextStylePresetPickerView(selectedStyleId: $model.selectedTextStyleId)
-            Button("Apply style to all cues") { _ = model.applySelectedTextStyle() }
+            Button("Apply style to all cues") {
+                _ = model.applySelectedTextStyle()
+                // S9 merge: commit the styled track to the document —
+                // the exporter burns in from `TimelineDocument.subtitles`,
+                // and nothing else ever committed this panel's local track.
+                docking.timeline?.document.commitSubtitleTrack(model.track)
+            }
                 .buttonStyle(.bordered).controlSize(.small)
             HStack {
                 Text("Second language").font(.caption)
@@ -446,6 +453,8 @@ public struct ExportDialogView: View {
             .pickerStyle(.segmented)
             Toggle("Include chapters (timeline markers)", isOn: $model.includeChapters)
             Toggle("Inject Spherical V2 (360°)", isOn: $model.includeSpherical)
+                // S9d merge: frame interpolation + AI upscale switches (Lanczos real; AI keeps its honest error).
+                ExportFrameEnhancementOptionsView(model: model)
             HStack {
                 Text("Output:").font(.caption)
                 Text(model.outputURL.path).font(.caption).monospaced().lineLimit(1).truncationMode(.middle)
