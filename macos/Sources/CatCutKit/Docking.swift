@@ -179,6 +179,12 @@ public final class DockingManager: NSObject, ObservableObject, NSWindowDelegate 
     /// False in tests / headless runs: state changes happen, no NSWindow is made.
     public var windowsEnabled = false
 
+    /// The S1 media library store. Owned here (not via .environmentObject)
+    /// because floating panels are hosted with only the DockingManager in
+    /// their environment; set by the app on launch. Panels show a placeholder
+    /// while it is nil.
+    public var mediaLibrary: MediaLibraryStore? = nil
+
     private var floatingWindows: [PanelID: NSWindow] = [:]
     /// Panels being closed programmatically (dock/preset), so `windowWillClose`
     /// does not re-enter and dock them a second time.
