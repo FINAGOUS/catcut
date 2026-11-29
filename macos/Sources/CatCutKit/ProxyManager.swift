@@ -225,10 +225,16 @@ public final class ProxyManager {
         // Classic completion-handler export; the polling loop below watches
         // session.status (thread-safe) for completion / failure / cancel.
         session.exportAsynchronously {}
+        // Hard deadline: a stalled export session must fail loudly instead
+        // of hanging the caller (and CI) forever.
+        let exportDeadline = Date().addingTimeInterval(120)
         do {
             var done = false
             while !done {
                 try Task.checkCancellation()
+                if Date() > exportDeadline {
+                    throw ProxyError.generationFailed(reason: "Export timed out after 120 seconds")
+                }
                 switch session.status {
                 case .completed:
                     done = true
