@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 import CatCutKit
 
-/// CatCut macOS — S0 scaffold entry point.
+/// CatCut macOS — S1 media pipeline entry point.
 /// `--smoke-test` prints a line and exits 0 (used by CI, no windows opened).
 /// `--version` prints the version and exits 0.
 @main
@@ -10,13 +10,14 @@ struct CatCutMain: App {
     @StateObject private var docking = DockingManager()
 
     init() {
+        docking.mediaLibrary = MediaLibraryStore()
         let args = CommandLine.arguments
         if args.contains("--smoke-test") {
             print("CatCut macOS smoke OK")
             exit(0)
         }
         if args.contains("--version") {
-            print("CatCut macOS 0.1.0 (S0 scaffold)")
+            print("CatCut macOS 0.2.0 (S1 media pipeline)")
             exit(0)
         }
     }
