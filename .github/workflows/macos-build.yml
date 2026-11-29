@@ -1,11 +1,11 @@
-# CatCut macOS native — S8 remaining 15 items build (manual trigger only).
+# CatCut macOS native — S9 last mile build (manual trigger only).
 # Builds the Swift Package, runs XCTest, assembles the .app bundle
 # (ad-hoc signed), smoke-tests it, builds a .dmg with hdiutil, mounts the
 # DMG and launches the app from it, then uploads the DMG as a private
 # workflow artifact. No Release is created. No GPL encoder is involved.
 # Pattern reused from v2-build.yml (pinned checkout SHA, artifact uploads).
 
-name: Build CatCut macOS (S8)
+name: Build CatCut macOS (S9)
 
 on:
   workflow_dispatch:
@@ -183,6 +183,13 @@ jobs:
         timeout-minutes: 10
         run: swift test --package-path macos --filter 'BeatVariableSpeedTests|ScriptToVideoTests' 2>&1 | tee -a macos-test.log
 
+      # S9 last-mile wiring. S9ColorTests is NOT listed here: the S3
+      # step's 'ColorTests' filter already substring-matches it, and
+      # listing it twice would double-count its 17 tests in the log.
+      - name: Test S9 last-mile wiring (S9)
+        timeout-minutes: 10
+        run: swift test --package-path macos --filter 'S9MediaTests|S9CacheSpeedTests|S9TextExportTests|S9MergeTests' 2>&1 | tee -a macos-test.log
+
       - name: Assemble .app bundle
         run: |
           set -euo pipefail
@@ -200,8 +207,8 @@ jobs:
             <key>CFBundleName</key><string>CatCut</string>
             <key>CFBundleDisplayName</key><string>CatCut</string>
             <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleVersion</key><string>0.9.0</string>
-            <key>CFBundleShortVersionString</key><string>0.9.0</string>
+            <key>CFBundleVersion</key><string>0.10.0</string>
+            <key>CFBundleShortVersionString</key><string>0.10.0</string>
             <key>LSMinimumSystemVersion</key><string>14.0</string>
             <key>NSPrincipalClass</key><string>NSApplication</string>
             <key>NSHighResolutionCapable</key><true/>
@@ -232,10 +239,10 @@ jobs:
       - name: Build DMG
         run: |
           set -euo pipefail
-          rm -f CatCut-0.9.0-macos-arm64.dmg
-          hdiutil create -volname CatCut -srcfolder CatCut.app -ov -format UDZO CatCut-0.9.0-macos-arm64.dmg
-          shasum -a 256 CatCut-0.9.0-macos-arm64.dmg | tee dmg-sha256.txt
-          ls -lh CatCut-0.9.0-macos-arm64.dmg
+          rm -f CatCut-0.10.0-macos-arm64.dmg
+          hdiutil create -volname CatCut -srcfolder CatCut.app -ov -format UDZO CatCut-0.10.0-macos-arm64.dmg
+          shasum -a 256 CatCut-0.10.0-macos-arm64.dmg | tee dmg-sha256.txt
+          ls -lh CatCut-0.10.0-macos-arm64.dmg
 
       - name: Verify DMG mounts and app launches from it
         run: |
@@ -243,7 +250,7 @@ jobs:
           MOUNT=/tmp/catcut-dmg-mount
           rm -rf "$MOUNT"
           mkdir -p "$MOUNT"
-          hdiutil attach CatCut-0.9.0-macos-arm64.dmg -mountpoint "$MOUNT" -readonly -noautoopen -nobrowse
+          hdiutil attach CatCut-0.10.0-macos-arm64.dmg -mountpoint "$MOUNT" -readonly -noautoopen -nobrowse
           ls -la "$MOUNT/CatCut.app/Contents/MacOS/"
           OUT=$("$MOUNT/CatCut.app/Contents/MacOS/CatCut" --smoke-test)
           echo "$OUT"
@@ -262,7 +269,7 @@ jobs:
           MOUNT=/tmp/catcut-dmg-install
           rm -rf "$MOUNT" /Applications/CatCut.app
           mkdir -p "$MOUNT"
-          hdiutil attach CatCut-0.9.0-macos-arm64.dmg -mountpoint "$MOUNT" -readonly -noautoopen -nobrowse
+          hdiutil attach CatCut-0.10.0-macos-arm64.dmg -mountpoint "$MOUNT" -readonly -noautoopen -nobrowse
           cp -R "$MOUNT/CatCut.app" /Applications/CatCut.app
           hdiutil detach "$MOUNT" || hdiutil detach "$MOUNT" -force
           test -x /Applications/CatCut.app/Contents/MacOS/CatCut
@@ -277,15 +284,15 @@ jobs:
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v4
         with:
-          name: catcut-macos-s8-dmg
-          path: CatCut-0.9.0-macos-arm64.dmg
+          name: catcut-macos-s9-dmg
+          path: CatCut-0.10.0-macos-arm64.dmg
           retention-days: 7
 
       - name: Upload test log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: catcut-macos-s8-testlog
+          name: catcut-macos-s9-testlog
           path: |
             macos-test.log
             dmg-sha256.txt
