@@ -98,10 +98,13 @@ public enum SoftwareTimelineRenderer {
             red: scene.backgroundColor.r, green: scene.backgroundColor.g,
             blue: scene.backgroundColor.b, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-        // Flip once so every rect below is top-left origin (matches the
-        // normalized scene coords and the Metal texCoord convention).
-        context.translateBy(x: 0, y: CGFloat(height))
-        context.scaleBy(x: 1, y: -1)
+        // No flip: a raw CGBitmapContext's memory is bottom-row-first, and
+        // CGContext.draw places a CGImage's first row at the rect's bottom
+        // edge, so drawing unflipped keeps the image upright in the
+        // returned CGImage (verified against the Metal path, which is
+        // independently correct — see TimelineTests
+        // testRenderOrientationTopRedBottomBlue). All rects below are
+        // therefore y-up pixel rects (see pixelRect).
 
         for layer in scene.layers where layer.visible {
             drawLayer(layer, scene: scene, in: context, canvasSize: canvasSize, frameSource: frameSource)
@@ -233,14 +236,13 @@ public enum SoftwareTimelineRenderer {
         }
     }
 
-    /// Draws an image into a pixel rect (top-left origin coords; the
-    /// context was flipped once in render()) with a clockwise rotation
-    /// about the rect centre and an alpha.
+    /// Draws an image into a y-up pixel rect with a clockwise rotation
+    /// about the rect centre and an alpha. (No flip: see render().)
     private static func drawImage(_ image: CGImage, in rect: CGRect, rotationDegrees: Double, alpha: CGFloat, context: CGContext) {
         context.saveGState()
         context.setAlpha(alpha)
         context.translateBy(x: rect.midX, y: rect.midY)
-        context.rotate(by: CGFloat(rotationDegrees * Double.pi / 180.0))
+        context.rotate(by: CGFloat(-rotationDegrees * Double.pi / 180.0))
         context.draw(image, in: CGRect(x: -rect.width / 2, y: -rect.height / 2, width: rect.width, height: rect.height))
         context.restoreGState()
     }
@@ -264,10 +266,11 @@ public enum SoftwareTimelineRenderer {
         context.restoreGState()
     }
 
+    /// Normalized (top-left origin) rect -> y-up pixel rect.
     private static func pixelRect(_ normalized: CGRect, canvasSize: CGSize) -> CGRect {
         CGRect(
             x: normalized.minX * canvasSize.width,
-            y: normalized.minY * canvasSize.height,
+            y: (1 - normalized.minY - normalized.height) * canvasSize.height,
             width: normalized.width * canvasSize.width,
             height: normalized.height * canvasSize.height)
     }
