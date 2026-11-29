@@ -683,14 +683,20 @@ public enum MP4BoxEditor {
         let sorted = markers.sorted { $0.timeSeconds < $1.timeSeconds }
         let newTrackID = info.maxTrackID + 1
 
-        // Text samples: u16 length + UTF-8 title, one per chapter.
+        // Text samples: u16 length + UTF-8 title + an 'encd' box, one
+        // per chapter. This is the layout ffmpeg writes (verified against
+        // a reference file it produced) and the one AVFoundation
+        // recognises; bare u16+title was not enough.
         var sampleBytes = Data()
         var sampleSizes: [Int] = []
         for marker in sorted {
             let title = marker.title.data(using: .utf8) ?? Data()
             sampleBytes.append(be16(UInt16(min(0xFFFF, title.count))))
             sampleBytes.append(title)
-            sampleSizes.append(2 + title.count)
+            sampleBytes.append(be32(12))
+            sampleBytes.append(contentsOf: Array("encd".utf8))
+            sampleBytes.append(be32(0x00000100))
+            sampleSizes.append(2 + title.count + 12)
         }
         // Chapter durations in the movie timescale.
         var durations: [UInt32] = []
@@ -793,12 +799,13 @@ public enum MP4BoxEditor {
         trackID: UInt32, movieDuration: UInt32, movieTimescale: UInt32,
         durations: [UInt32], sampleSizes: [Int], chunkOffset: UInt32
     ) -> Data {
-        // tkhd (v0). Flags 0: a chapter track is metadata, not
-        // displayed media — 0x7 (enabled|in_movie|in_preview) makes
-        // AVFoundation treat it as a subtitle track and it does not
-        // surface via loadChapterMetadataGroups (run 46234875312: 0 groups).
+        // tkhd (v0). Flags 0x2 (in_movie, not enabled): this is what
+        // ffmpeg writes for chapter tracks (verified against a reference
+        // file). Flags 0x7 surfaced 0 chapter groups (run 46234875312)
+        // and flags 0x0 left the track invisible to AVFoundation entirely
+        // (run 46235507490: text=0 tracks).
         var tkhdPayload = Data()
-        tkhdPayload.append(be32(0x00000000))
+        tkhdPayload.append(be32(0x00000002))
         tkhdPayload.append(be32(0)); tkhdPayload.append(be32(0))
         tkhdPayload.append(be32(trackID))
         tkhdPayload.append(be32(0))
@@ -810,6 +817,15 @@ public enum MP4BoxEditor {
         tkhdPayload.append(be32(0)); tkhdPayload.append(be32(0)); tkhdPayload.append(be32(0x40000000))
         tkhdPayload.append(be32(0)); tkhdPayload.append(be32(0))
         let tkhd = box(type: "tkhd", payload: tkhdPayload)
+        // edts/elst (v0): one entry, whole movie, media_time 0 — ffmpeg
+        // writes this for chapter tracks.
+        var elstPayload = Data()
+        elstPayload.append(be32(0))
+        elstPayload.append(be32(1))
+        elstPayload.append(be32(movieDuration))
+        elstPayload.append(be32(0))
+        elstPayload.append(be16(1)); elstPayload.append(be16(0))
+        let edts = box(type: "edts", payload: box(type: "elst", payload: elstPayload))
         // mdhd (v0).
         var mdhdPayload = Data()
         mdhdPayload.append(be32(0))
@@ -832,7 +848,13 @@ public enum MP4BoxEditor {
         gminPayload.append(be32(0))
         gminPayload.append(be16(0x0040)) // graphicsmode: ditherCopy
         gminPayload.append(be16(0)); gminPayload.append(be16(0)); gminPayload.append(be16(0))
-        let gmhd = box(type: "gmhd", payload: box(type: "gmin", payload: gminPayload))
+        // gmhd: gmin + a 'text' box holding the unity matrix — ffmpeg
+        // writes both for text tracks; gmin alone was not enough.
+        var textHeaderPayload = Data()
+        textHeaderPayload.append(be32(0x00010000)); textHeaderPayload.append(be32(0)); textHeaderPayload.append(be32(0))
+        textHeaderPayload.append(be32(0)); textHeaderPayload.append(be32(0x00010000)); textHeaderPayload.append(be32(0))
+        textHeaderPayload.append(be32(0)); textHeaderPayload.append(be32(0)); textHeaderPayload.append(be32(0x40000000))
+        let gmhd = box(type: "gmhd", payload: box(type: "gmin", payload: gminPayload) + box(type: "text", payload: textHeaderPayload))
         // dinf/dref with a self-contained 'url ' entry.
         var urlPayload = Data()
         urlPayload.append(be32(0x00000001))
@@ -842,19 +864,31 @@ public enum MP4BoxEditor {
         drefPayload.append(be32(1))
         drefPayload.append(urlBox)
         let dinf = box(type: "dinf", payload: box(type: "dref", payload: drefPayload))
-        // stsd: one 'text' sample entry (QuickTime text sample entry).
+        // stsd: one 'text' sample entry. Layout verified against a
+        // reference file ffmpeg produces (and the one AVFoundation
+        // recognises): the base entry ends after fontNumber (38 bytes),
+        // followed by an 'ftab' box and a 'btrt' box. My original 47-byte
+        // entry (extra fontFace/fontSize/foreground fields, no ftab) left
+        // the track invisible to AVFoundation (run 46235507490: text=0).
         var entry = Data()
         entry.append(Data(count: 6)); entry.append(be16(1)) // data_reference_index
         entry.append(be32(0x00000001)) // displayFlags
-        entry.append(1) // horizontal justification: centre
-        entry.append(UInt8(0xFF)) // vertical justification: bottom (-1)
+        entry.append(0) // horizontal justification: left
+        entry.append(0) // vertical justification: top
         entry.append(be16(0)); entry.append(be16(0)); entry.append(be16(0)) // background colour
         entry.append(be16(0)); entry.append(be16(0)); entry.append(be16(0)); entry.append(be16(0)) // default text box
         entry.append(Data(count: 8)) // reserved
         entry.append(be16(0)) // fontNumber
-        entry.append(be16(0)) // fontFace
-        entry.append(UInt8(12)) // fontSize
-        entry.append(be16(0xFFFF)); entry.append(be16(0xFFFF)); entry.append(be16(0xFFFF)) // foreground colour (white)
+        // 'ftab' box: one font entry, id 1, empty name.
+        var ftabPayload = Data()
+        ftabPayload.append(be16(1))
+        ftabPayload.append(be16(1))
+        ftabPayload.append(0)
+        entry.append(box(type: "ftab", payload: ftabPayload))
+        // 'btrt' box: bitrate info (0 for text).
+        var btrtPayload = Data()
+        btrtPayload.append(be32(0)); btrtPayload.append(be32(0)); btrtPayload.append(be32(0))
+        entry.append(box(type: "btrt", payload: btrtPayload))
         let stsdEntry = box(type: "text", payload: entry)
         var stsdPayload = Data()
         stsdPayload.append(be32(0))
@@ -892,7 +926,7 @@ public enum MP4BoxEditor {
         let stbl = box(type: "stbl", payload: stsd + stts + stsc + stsz + stco)
         let minf = box(type: "minf", payload: gmhd + dinf + stbl)
         let mdia = box(type: "mdia", payload: mdhd + hdlr + minf)
-        return box(type: "trak", payload: tkhd + mdia)
+        return box(type: "trak", payload: tkhd + edts + mdia)
     }
 
     /// Adds `delta` to every stco/co64 entry inside `moov` (used when a
