@@ -629,11 +629,17 @@ final class AudioSubtitleExportTests: XCTestCase {
         XCTAssertEqual(ExportPreset.douyin.height, 1920)
         XCTAssertThrowsError(try ExportPreset(id: "bad", name: "Bad", width: 0, height: 1080, frameRate: 30, codec: .h264, container: .mp4, bitrateTier: .recommended).validate())
         XCTAssertThrowsError(try BitrateTier.custom(bitsPerSecond: 50).bitsPerSecond(width: 1920, height: 1080, frameRate: 30))
-        // Bitrate tiers scale with resolution.
+        // Bitrate tiers scale with resolution. At 1080p the low tier
+        // floors at 200 kbps (0.5x of the 311040 bps baseline is 155520),
+        // so high (2x baseline = 622080) is NOT 4x low there — the 4x
+        // ratio only holds where the floor does not bind (4K).
         let low1080 = try? BitrateTier.low.bitsPerSecond(width: 1920, height: 1080, frameRate: 30)
         let high1080 = try? BitrateTier.high.bitsPerSecond(width: 1920, height: 1080, frameRate: 30)
-        XCTAssertNotNil(low1080)
-        XCTAssertEqual(high1080, low1080! * 4, "high tier is 4x the low tier (2x vs 0.5x baseline)")
+        XCTAssertEqual(low1080, 200000, "low tier floors at 200 kbps for 1080p")
+        XCTAssertEqual(high1080, 622080, "high tier is 2x the 1080p baseline")
+        let low4K = try? BitrateTier.low.bitsPerSecond(width: 3840, height: 2160, frameRate: 30)
+        let high4K = try? BitrateTier.high.bitsPerSecond(width: 3840, height: 2160, frameRate: 30)
+        XCTAssertEqual(high4K, low4K! * 4, "high tier is 4x the low tier (2x vs 0.5x baseline)")
     }
 
     func testCustomPresetManagement() throws {
