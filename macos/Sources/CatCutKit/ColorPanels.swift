@@ -285,6 +285,7 @@ public struct ColorPanelView: View {
     @State private var lutSearch = ""
     @State private var selectedWheel: WheelZone = .midtones
     @State private var showScopes = true
+    @State private var colourApplyMessage: String? = nil
     @State private var newWindowName = ""
     @State private var newWindowShape: LocalColourWindowShape = .ellipse
     @State private var newWindowCentreX = 0.5
@@ -308,6 +309,7 @@ public struct ColorPanelView: View {
                     colorManagementSection
                     if showScopes { scopeSection }
                     beforeAfterSection
+                    applyToClipSection
                 }
             }
         }
@@ -591,13 +593,22 @@ public struct ColorPanelView: View {
                 .foregroundStyle(.secondary)
             HStack {
                 Button("Detect faces") {
-                    Task { await model.detectFacesOnCurrentFrame() }
+                    Task {
+                        // S9 merge: no frame provider exists yet, so load
+                        // the selected clip's first frame on demand.
+                        if model.currentFrame == nil, let url = selectedClipMediaURL {
+                            model.currentFrame = await ThumbnailGenerator.thumbnail(url: url, at: 0)
+                        }
+                        await model.detectFacesOnCurrentFrame()
+                    }
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(model.currentFrame == nil || model.beautyDetectionState == .detecting)
+                .disabled((model.currentFrame == nil && selectedClipMediaURL == nil) || model.beautyDetectionState == .detecting)
                 if model.currentFrame == nil {
-                    Text("No frame loaded yet.").font(.caption).foregroundStyle(.secondary)
+                    Text(selectedClipMediaURL == nil
+                        ? "Select a clip on the timeline to load a frame."
+                        : "Frame loads from the selected clip on Detect.").font(.caption).foregroundStyle(.secondary)
                 }
             }
             Text(model.beautyDetectionStatusText).font(.caption).foregroundStyle(.secondary)
@@ -620,6 +631,57 @@ public struct ColorPanelView: View {
                 Button("Clear beauty plan") { model.clearBeautyPlan() }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+            }
+        }
+    }
+
+    /// The selected clip's original media file, for loading a
+    /// detection frame. Follows the AI panel precedent
+    /// (`docking.timeline` + `docking.mediaLibrary`).
+    private var selectedClipMediaURL: URL? {
+        guard let timeline = docking.timeline,
+              let clip = timeline.selectedClip ?? timeline.document.mainStoryline.first,
+              let mediaId = clip.mediaId,
+              let library = docking.mediaLibrary,
+              let item = library.items.first(where: { $0.id == mediaId }) else { return nil }
+        return library.originalURL(for: item)
+    }
+
+    private var selectedClipForColour: S2Clip? {
+        guard let timeline = docking.timeline else { return nil }
+        return timeline.selectedClip ?? timeline.document.mainStoryline.first
+    }
+
+    private func applyColourToSelectedClip() {
+        guard let timeline = docking.timeline, let clip = selectedClipForColour else { return }
+        let applied = timeline.document.setColor(model.colorLayerSettings(), forClipId: clip.id)
+        colourApplyMessage = applied
+            ? "Colour applied to \(clip.name.isEmpty ? "clip" : clip.name)."
+            : "Could not find the selected clip on the timeline."
+    }
+
+    /// S9 merge: explicit host wiring — the panel holds the grade,
+    /// windows and beauty plan; this button writes them into the
+    /// selected clip's `color` settings, which the shared render
+    /// pre-pass (`S3LayerPrepass`) applies. Same explicit-trigger
+    /// pattern as the AI panel's `aiEffects` registration.
+    private var applyToClipSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Apply to Clip").font(.subheadline).bold()
+            Text("Grade, windows and the tracked beauty plan apply to the selected clip when you press Apply. Changes in this panel do not alter the timeline until then.")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Button("Apply colour to selected clip") { applyColourToSelectedClip() }
+                    .buttonStyle(.bordered).controlSize(.small)
+                    .disabled(selectedClipForColour == nil)
+                if let clip = selectedClipForColour {
+                    Text(clip.name.isEmpty ? "Untitled clip" : clip.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                } else {
+                    Text("No clip selected.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if let message = colourApplyMessage {
+                Text(message).font(.caption).foregroundStyle(.secondary)
             }
         }
     }
