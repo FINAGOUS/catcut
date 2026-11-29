@@ -34,6 +34,9 @@ public struct SceneTransitionState: Equatable {
     /// The other clip's frame rect (normalized canvas coords).
     public var otherRect: CGRect
     public var otherOpacity: Double
+    /// S3: the other clip's colour settings (grade/keying/mask), so its
+    /// pre-pass applies while it is still visible mid-transition.
+    public var otherColor: ColorLayerSettings?
 }
 
 /// One drawable layer in a frame.
@@ -52,6 +55,10 @@ public struct SceneLayer: Equatable {
     public var transition: SceneTransitionState?
     /// Adjustment-layer params active for this layer (nil when none).
     public var adjustment: AdjustmentParams?
+    /// S3 colour/picture settings for this layer (nil = no S3 work).
+    public var color: ColorLayerSettings?
+    /// S3 evaluated camera state for this frame (nil = no camera work).
+    public var camera: CameraLayerState?
     /// True when this layer came from inside a compound clip.
     public var fromCompound: Bool
 
@@ -66,6 +73,8 @@ public struct SceneLayer: Equatable {
             && lhs.visible == rhs.visible
             && lhs.transition == rhs.transition
             && lhs.adjustment == rhs.adjustment
+            && lhs.color == rhs.color
+            && lhs.camera == rhs.camera
             && lhs.fromCompound == rhs.fromCompound
     }
 }
@@ -216,7 +225,20 @@ public enum FrameEvaluator {
         let local = t - clip.startSeconds
         let sourceTime = clip.sourceTime(at: t)
         let mediaId = mediaIdForClip(clip, localTime: local)
-        let rect = frameRect(for: clip, at: t)
+        var rect = frameRect(for: clip, at: t)
+        var cameraState: CameraLayerState? = nil
+        if let cameraSettings = clip.camera, cameraSettings.hasWork {
+            let state = CameraEvaluator.state(for: cameraSettings, at: local)
+            if let focus = state.focus, state.scale != 1 {
+                rect = CameraEvaluator.zoomedRect(rect, focus: focus, scale: state.scale)
+            }
+            rect = rect.offsetBy(dx: state.stabilizeOffset.x, dy: state.stabilizeOffset.y)
+            var withCorners = state
+            if let screen3D = cameraSettings.screen3D {
+                withCorners.corners = projectedCorners(of: rect, state: screen3D)
+            }
+            cameraState = withCorners
+        }
         let rotation = clip.keyframeValue(.rotation, at: t)
         var opacity = clip.keyframeValue(.opacity, at: t)
 
@@ -245,7 +267,8 @@ public enum FrameEvaluator {
                     otherMediaId: mediaIdForClip(fromClip, localTime: t - fromClip.startSeconds),
                     otherSourceTime: fromSource,
                     otherRect: frameRect(for: fromClip, at: min(t, fromClip.endSeconds - 1e-6)),
-                    otherOpacity: outgoingRenderOpacity)
+                    otherOpacity: outgoingRenderOpacity,
+                    otherColor: fromClip.color)
                 opacity = blend.toOpacity
             }
         }
@@ -261,6 +284,8 @@ public enum FrameEvaluator {
             visible: true,
             transition: transitionState,
             adjustment: nil,
+            color: clip.color,
+            camera: cameraState,
             fromCompound: fromCompound)
     }
 
@@ -291,6 +316,8 @@ public enum FrameEvaluator {
             visible: true,
             transition: nil,
             adjustment: nil,
+            color: clip.color,
+            camera: nil,
             fromCompound: true)
     }
 
@@ -312,6 +339,12 @@ public enum FrameEvaluator {
                 width: childRect.width * parentRect.width,
                 height: childRect.height * parentRect.height)
             childScene.layers[i].fromCompound = true
+            // The parent transform already moved the rect; a child 3D warp
+            // would double-apply, so clear child perspective corners here.
+            if var cam = childScene.layers[i].camera {
+                cam.corners = nil
+                childScene.layers[i].camera = cam
+            }
         }
         return childScene
     }
