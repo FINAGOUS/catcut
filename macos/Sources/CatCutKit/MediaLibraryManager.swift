@@ -575,7 +575,9 @@ public final class MediaLibraryManager {
             if let itemDuration = item.durationSeconds,
                let candidateDuration = candidate.durationSeconds {
                 let delta = abs(candidateDuration - itemDuration)
-                guard delta <= tolerance else { continue }
+                // 1e-9s epsilon: 2.1 - 2.0 is 0.10000000000000009 in
+                // Double, so an exact-boundary delta must still match.
+                guard delta <= tolerance + 1e-9 else { continue }
                 if best?.durationDeltaSeconds == nil || delta < (best?.durationDeltaSeconds ?? .infinity) {
                     best = RelinkMatch(itemID: item.id, candidateURL: candidate.url, durationDeltaSeconds: delta)
                 }
