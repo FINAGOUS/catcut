@@ -423,8 +423,8 @@ public final class ExportQueue {
 // MARK: - Export dialog view model (headless-testable)
 
 /// The export dialog's state: preset/bitrate/output path/progress/
-/// cancel/readable errors. The dialog may be modal in S4 (non-modal
-/// background export is an S7 item).
+/// cancel/readable errors. The dialog is non-modal since S7: Export
+/// starts a BackgroundExportManager job and closes at once.
 public final class ExportViewModel: ObservableObject {
     @Published public var preset: ExportPreset = .bilibili
     @Published public var bitrateTier: BitrateTier = .recommended
