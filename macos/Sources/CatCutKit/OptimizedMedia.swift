@@ -484,7 +484,6 @@ public final class OptimizedMediaManager {
             deadlineTask.cancel()
             progress(1.0)
             setStatus(.ready, for: item.id)
-            return outputURL
         } catch is CancellationError {
             deadlineTask.cancel()
             writer.cancelWriting()
