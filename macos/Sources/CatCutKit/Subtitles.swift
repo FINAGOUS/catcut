@@ -179,9 +179,40 @@ public enum ASSCodec {
             "[Events]",
             "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
         ]
+        // S9d: one ASS style line per preset actually used by a cue
+        // (deduplicated, in first-use order), so a preset applied to
+        // a cue survives the sidecar round-trip. Unstyled cues keep
+        // the legacy "Sub" style, so old output is unchanged.
+        var seenPresetIds: [String] = []
+        for cue in track.cues {
+            if let id = cue.style, TextStylePresets.preset(id: id) != nil,
+               !seenPresetIds.contains(id) {
+                seenPresetIds.append(id)
+            }
+        }
+        // Style lines live inside the [V4+ Styles] section (right
+        // after the Sub2 line), so ASS readers pick them up; they
+        // must precede the events that reference them.
+        if !seenPresetIds.isEmpty {
+            var styleLines: [String] = []
+            for id in seenPresetIds {
+                if let style = TextStylePresets.preset(id: id) {
+                    styleLines.append(style.assStyleLine())
+                }
+            }
+            if let sub2Index = lines.firstIndex(where: { $0.hasPrefix("Style: Sub2,") }) {
+                lines.insert(contentsOf: styleLines, at: sub2Index + 1)
+            }
+        }
         for cue in track.cues {
             let primary = cue.primary.replacingOccurrences(of: "\n", with: "\\N")
-            lines.append("Dialogue: 0,\(SubtitleTimecode.formatASS(cue.startSeconds)),\(SubtitleTimecode.formatASS(cue.endSeconds)),Sub,,0,0,0,,\(primary)")
+            let dialogueStyle: String
+            if let id = cue.style, TextStylePresets.preset(id: id) != nil {
+                dialogueStyle = "CatCut_\(id)"
+            } else {
+                dialogueStyle = "Sub"
+            }
+            lines.append("Dialogue: 0,\(SubtitleTimecode.formatASS(cue.startSeconds)),\(SubtitleTimecode.formatASS(cue.endSeconds)),\(dialogueStyle),,0,0,0,,\(primary)")
             if let secondary = cue.secondary {
                 let second = secondary.replacingOccurrences(of: "\n", with: "\\N")
                 lines.append("Dialogue: 0,\(SubtitleTimecode.formatASS(cue.startSeconds)),\(SubtitleTimecode.formatASS(cue.endSeconds)),Sub2,,0,0,0,,\(second)")
@@ -206,15 +237,24 @@ public enum ASSCodec {
             let style = fields[3]
             let text = fields[9].replacingOccurrences(of: "\\N", with: "\n")
             let key = "\(start)-\(end)"
+            // S9d: a "CatCut_<preset-id>" dialogue style round-trips
+            // into cue.style; Sub/Sub2 and anything else leave it nil.
+            let presetStyle: String? = style.hasPrefix("CatCut_")
+                ? String(style.dropFirst("CatCut_".count)) : nil
             if var existing = byRange[key] {
-                if style == "Sub2" { existing.secondary = text } else { existing.primary = text }
+                if style == "Sub2" { existing.secondary = text } else {
+                    existing.primary = text
+                    if let presetStyle { existing.style = presetStyle }
+                }
                 byRange[key] = existing
             } else {
                 order.append(key)
-                byRange[key] = SubtitleCue(
+                var cue = SubtitleCue(
                     startSeconds: start, endSeconds: end,
                     primary: style == "Sub2" ? "" : text,
                     secondary: style == "Sub2" ? text : nil)
+                cue.style = presetStyle
+                byRange[key] = cue
             }
         }
         let cues = order.compactMap { byRange[$0] }
@@ -257,6 +297,14 @@ public enum SubtitleSidecar {
 /// language directly above it. Pure CoreGraphics — the same code the
 /// export path uses, so preview and export burn-in match.
 public enum SubtitleBurnIn {
+    /// Resolves the style a cue points at, or nil for an unstyled
+    /// cue. An unknown preset id also resolves to nil, so a cue that
+    /// names a deleted preset draws the legacy look instead of
+    /// failing the export.
+    public static func style(for cue: SubtitleCue) -> TextStyle? {
+        TextStylePresets.style(for: cue)
+    }
+
     public static func draw(track: SubtitleTrack, at time: Double, onto image: CGImage) -> CGImage? {
         let active = track.cues(at: time)
         guard !active.isEmpty else { return image }
@@ -270,35 +318,134 @@ public enum SubtitleBurnIn {
             bitsPerComponent: 8, bytesPerRow: width * 4,
             space: colorSpace, bitmapInfo: bitmapInfo.rawValue) else { return nil }
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        // CGContext is bottom-origin: the subtitle band sits near the
-        // bottom of the frame (y ≈ 8% from the bottom edge).
+        // CGContext is bottom-origin: baselines below are measured
+        // from the bottom edge of the frame.
+        // Preset sizes/positions are in 1080p points (the ASS
+        // reference), so they scale with the frame height.
+        let scale = CGFloat(height) / 1080
         for cue in active {
+            let style = style(for: cue)
+            // Styled cues use the preset's geometry (font size,
+            // positionY anchor); unstyled cues keep the legacy
+            // geometry exactly (primary baseline 10% up, secondary
+            // 5.5% up, sizes 5% / 3.5% of the frame height) so old
+            // projects render unchanged.
+            let primarySize: CGFloat
+            let secondarySize: CGFloat
+            let primaryBaseline: CGFloat
+            let secondaryBaseline: CGFloat
+            if let style {
+                primarySize = CGFloat(style.fontSize) * scale
+                secondarySize = primarySize * 0.7
+                primaryBaseline = CGFloat(1 - style.positionY) * CGFloat(height)
+                secondaryBaseline = primaryBaseline - secondarySize * 1.6
+            } else {
+                primarySize = CGFloat(height) * 0.05
+                secondarySize = CGFloat(height) * 0.035
+                primaryBaseline = CGFloat(height) * 0.10
+                secondaryBaseline = CGFloat(height) * 0.055
+            }
             let lines: [(String, CGFloat, CGFloat)] = cue.secondary.map {
-                [($0, CGFloat(height) * 0.055, CGFloat(height) * 0.035),
-                 (cue.primary, CGFloat(height) * 0.10, CGFloat(height) * 0.05)]
-            } ?? [(cue.primary, CGFloat(height) * 0.10, CGFloat(height) * 0.05)]
-            for (text, yFromBottom, fontSize) in lines {
-                let font = CTFontCreateWithName("Helvetica-Bold" as CFString, fontSize, nil)
-                let attributes: [CFString: Any] = [
-                    kCTFontAttributeName: font,
-                    kCTForegroundColorAttributeName: CGColor(red: 1, green: 1, blue: 1, alpha: 1),
-                ]
-                let attributed = CFAttributedStringCreate(nil, text as CFString, attributes as CFDictionary)
-                let line = CTLineCreateWithAttributedString(attributed!)
-                let bounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-                // Background bar behind the text.
-                let barRect = CGRect(
-                    x: (CGFloat(width) - bounds.width) / 2 - 16,
-                    y: yFromBottom - 6,
-                    width: bounds.width + 32,
-                    height: bounds.height + 12)
-                context.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 0.6))
-                context.fill(barRect)
-                context.textPosition = CGPoint(x: (CGFloat(width) - bounds.width) / 2, y: yFromBottom)
-                CTLineDraw(line, context)
+                [($0, secondaryBaseline, secondarySize),
+                 (cue.primary, primaryBaseline, primarySize)]
+            } ?? [(cue.primary, primaryBaseline, primarySize)]
+            for (text, baseline, fontSize) in lines {
+                drawLine(
+                    text, style: style, fontSize: fontSize, baseline: baseline,
+                    frameWidth: CGFloat(width), scale: scale, in: context)
             }
         }
         return context.makeImage()
+    }
+
+    /// Draws one line honouring `style`: font + bold/italic traits,
+    /// fill, stroke, shadow, background bar, tracking, alignment.
+    /// `style == nil` draws the legacy look (Helvetica-Bold, white,
+    /// always-on black bar). Karaoke is NOT rendered per-word here:
+    /// a `SubtitleCue` carries no word timestamps, so a karaoke cue
+    /// draws in its plain fill colour; the karaoke highlight only
+    /// survives as the style's SecondaryColour in the ASS sidecar.
+    private static func drawLine(
+        _ text: String, style: TextStyle?, fontSize: CGFloat, baseline: CGFloat,
+        frameWidth: CGFloat, scale: CGFloat, in context: CGContext
+    ) {
+        let font = styledFont(style: style, size: fontSize)
+        var attributes: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key(kCTFontAttributeName as String): font,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): cgColor(style?.fill ?? .white),
+        ]
+        if let style, style.tracking != 0 {
+            attributes[.kern] = CGFloat(style.tracking) * scale
+        }
+        if let style, style.strokeWidth > 0 {
+            // CoreText stroke width is a percentage of the font size
+            // (negative = fill + stroke); the preset stores points.
+            attributes[NSAttributedString.Key(kCTStrokeWidthAttributeName as String)] =
+                -CGFloat(style.strokeWidth) / fontSize * 100
+            attributes[NSAttributedString.Key(kCTStrokeColorAttributeName as String)] = cgColor(style.stroke)
+        }
+        let attributed = NSAttributedString(string: text, attributes: attributes)
+        let line = CTLineCreateWithAttributedString(attributed)
+        let bounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        let x: CGFloat
+        switch style?.alignment ?? .center {
+        case .left: x = 20
+        case .right: x = frameWidth - bounds.width - 20
+        case .center: x = (frameWidth - bounds.width) / 2
+        }
+        context.saveGState()
+        if let style, style.shadowBlur > 0 || style.shadowOffsetX != 0 || style.shadowOffsetY != 0 {
+            // CoreGraphics y runs upwards: a visually downward shadow
+            // offset is a negative dy here.
+            context.setShadow(
+                offset: CGSize(
+                    width: CGFloat(style.shadowOffsetX) * scale,
+                    height: -CGFloat(style.shadowOffsetY) * scale),
+                blur: CGFloat(style.shadowBlur) * scale,
+                color: cgColor(style.shadow))
+        }
+        if style?.backgroundBar ?? true {
+            let pad: CGFloat
+            let barColor: CGColor
+            if let style {
+                pad = CGFloat(style.backgroundPadding) * scale
+                barColor = cgColor(style.background)
+            } else {
+                pad = 16
+                barColor = CGColor(red: 0, green: 0, blue: 0, alpha: 0.6)
+            }
+            let barRect = CGRect(
+                x: x - pad,
+                y: baseline + bounds.origin.y - pad,
+                width: bounds.width + pad * 2,
+                height: bounds.height + pad * 2)
+            context.setFillColor(barColor)
+            context.fill(barRect)
+        }
+        context.textPosition = CGPoint(x: x, y: baseline)
+        CTLineDraw(line, context)
+        context.restoreGState()
+    }
+
+    /// Preset font with bold/italic traits applied (a font name that
+    /// already carries the weight, e.g. "Helvetica-Bold", is left
+    /// alone; a family with no such variant falls back to the base).
+    private static func styledFont(style: TextStyle?, size: CGFloat) -> CTFont {
+        guard let style else {
+            return CTFontCreateWithName("Helvetica-Bold" as CFString, size, nil)
+        }
+        let base = CTFontCreateWithName(style.fontName as CFString, size, nil)
+        var traits = CTFontSymbolicTraits()
+        if style.bold { traits.insert(.boldTrait) }
+        if style.italic { traits.insert(.italicTrait) }
+        guard !traits.isEmpty else { return base }
+        return CTFontCreateCopyWithSymbolicTraits(base, size, nil, traits, traits) ?? base
+    }
+
+    private static func cgColor(_ color: TextColor) -> CGColor {
+        CGColor(
+            red: CGFloat(color.r), green: CGFloat(color.g),
+            blue: CGFloat(color.b), alpha: CGFloat(color.a))
     }
 
     /// Mean brightness of the bottom subtitle band (0…1) — used by
@@ -328,6 +475,36 @@ public enum SubtitleBurnIn {
             }
         }
         return count > 0 ? sum / Double(count) : 0
+    }
+}
+
+// MARK: - Subtitle track <-> document glue (S9d)
+//
+// The subtitle panel owns its track locally (SubtitlePanelViewModel),
+// but the exporter only burns in `TimelineDocument.subtitles`. Until
+// the panel commits its track, a preset applied in the panel never
+// reaches the burn-in path. These two calls are that commit: the
+// panel calls `commitSubtitleTrack` (e.g. when applying a style or
+// before export), and the document's cues then carry their preset
+// ids into `SubtitleBurnIn.draw` and the ASS sidecar.
+
+public extension TimelineDocument {
+    /// Commits a subtitle track — including per-cue preset ids
+    /// written by `TextStylePresets.apply` — to the document the
+    /// exporter reads. Replaces any previous subtitle track.
+    public mutating func commitSubtitleTrack(_ track: SubtitleTrack) {
+        subtitles = track
+    }
+
+    /// Applies a text preset to every cue of the document's subtitle
+    /// track. Returns the number of cues set (0 when the document has
+    /// no subtitle track yet).
+    @discardableResult
+    public mutating func applyTextStylePreset(_ style: TextStyle) -> Int {
+        guard var track = subtitles else { return 0 }
+        let count = TextStylePresets.apply(style, to: &track)
+        subtitles = track
+        return count
     }
 }
 
