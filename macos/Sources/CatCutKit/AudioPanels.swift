@@ -316,6 +316,16 @@ public final class SubtitlePanelViewModel: ObservableObject {
         track.cues.removeAll { $0.id == id }
     }
 
+    /// S8: selected text style preset (plan §1.5-1). Applying writes
+    /// the preset id into every cue's `style` field.
+    @Published public var selectedTextStyleId: String = TextStylePresets.defaultStyle.id
+
+    @discardableResult
+    public func applySelectedTextStyle() -> Int {
+        guard let style = TextStylePresets.preset(id: selectedTextStyleId) else { return 0 }
+        return TextStylePresets.apply(style, to: &track)
+    }
+
     /// Auto-subtitle hook: honestly reports that no transcriber model
     /// is installed instead of faking a transcript.
     public func runAutoSubtitle(audioURL: URL) async {
@@ -357,6 +367,9 @@ public struct SubtitlePanelView: View {
                 Text("Burn-in").tag(SubtitleOutputMode.burnIn)
             }
             .pickerStyle(.segmented)
+            TextStylePresetPickerView(selectedStyleId: $model.selectedTextStyleId)
+            Button("Apply style to all cues") { _ = model.applySelectedTextStyle() }
+                .buttonStyle(.bordered).controlSize(.small)
             HStack {
                 Text("Second language").font(.caption)
                 TextField("e.g. en-US (optional)", text: Binding(
