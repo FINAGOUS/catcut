@@ -740,14 +740,10 @@ final class AudioSubtitleExportTests: XCTestCase {
         // AVFoundation must see the same chapters (the ffprobe-equivalent read-back).
         let asset = AVAsset(url: url)
         // Diagnostic: does AVFoundation see the text track at all?
-        let tracks = try await asset.load(.tracks)
-        var trackInfo: [String] = []
-        for track in tracks {
-            let type = try await track.load(.mediaType)
-            let enabled = try await track.load(.isEnabled)
-            trackInfo.append("\(type.rawValue):enabled=\(enabled)")
-        }
-        print("CHAPTER TEST TRACKS: \(trackInfo)")
+        let videoTracks = try await asset.loadTracks(withMediaType: .video)
+        let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+        let textTracks = try await asset.loadTracks(withMediaType: .text)
+        print("CHAPTER TEST TRACKS: video=\(videoTracks.count) audio=\(audioTracks.count) text=\(textTracks.count)")
         // The track language is "und": try that locale as well as en-US.
         let groupsUnd = try await asset.loadChapterMetadataGroups(withTitleLocale: Locale(identifier: "und"), containingItemsWithCommonKeys: [])
         let groupsEn = try await asset.loadChapterMetadataGroups(withTitleLocale: Locale(identifier: "en-US"), containingItemsWithCommonKeys: [])
