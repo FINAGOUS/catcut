@@ -40,7 +40,7 @@ final class AudioSubtitleExportTests: XCTestCase {
     }
 
     private func videoURL(includeAudio: Bool = false, width: Int = 1280, height: Int = 720, duration: Double = 2.0) async throws -> URL {
-        for _ in 0..<2 {
+        for _ in 0..<3 {
             let url = dir.appendingPathComponent("s4-\(width)x\(height)-\(UUID().uuidString).mp4")
             if let made = try await TestMediaFactory.makeVideo(
                 url: url, codec: .h264,
@@ -53,7 +53,7 @@ final class AudioSubtitleExportTests: XCTestCase {
     }
 
     private func toneAudioURL(duration: Double = 2.0) async throws -> URL {
-        for _ in 0..<2 {
+        for _ in 0..<3 {
             let url = dir.appendingPathComponent("s4-tone-\(UUID().uuidString).m4a")
             if let made = try await TestMediaFactory.makeToneAudio(url: url, durationSeconds: duration) {
                 return made
