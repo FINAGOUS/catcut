@@ -1,11 +1,11 @@
-# CatCut macOS native — S7 final verification + gap closure build (manual trigger only).
+# CatCut macOS native — S8 remaining 15 items build (manual trigger only).
 # Builds the Swift Package, runs XCTest, assembles the .app bundle
 # (ad-hoc signed), smoke-tests it, builds a .dmg with hdiutil, mounts the
 # DMG and launches the app from it, then uploads the DMG as a private
 # workflow artifact. No Release is created. No GPL encoder is involved.
 # Pattern reused from v2-build.yml (pinned checkout SHA, artifact uploads).
 
-name: Build CatCut macOS (S7)
+name: Build CatCut macOS (S8)
 
 on:
   workflow_dispatch:
@@ -157,6 +157,32 @@ jobs:
         timeout-minutes: 10
         run: swift test --package-path macos --filter 'S7Tests' 2>&1 | tee -a macos-test.log
 
+      # S8 remaining 15 items: shortcuts/text presets/subtitle zoom (S8a),
+      # media library/optimized media/cache (S8b), background render +
+      # export interpolation/upscale (S8c), filter presets/colour windows/
+      # beauty tracking (S8d), beat variable speed + script-to-video TTS
+      # (S8e). Pure model/render code plus short synthetic exports; the
+      # export tests XCTSkip on the known runner encoder stall like S4.
+      - name: Test shortcuts, text presets & subtitle zoom (S8a)
+        timeout-minutes: 10
+        run: swift test --package-path macos --filter 'ShortcutsTests|TextStylePresetTests|SubtitleZoomTests' 2>&1 | tee -a macos-test.log
+
+      - name: Test media library, optimized media & cache (S8b)
+        timeout-minutes: 12
+        run: swift test --package-path macos --filter 'MediaLibraryManagerTests|OptimizedMediaTests|CacheManagerTests' 2>&1 | tee -a macos-test.log
+
+      - name: Test background render & export interpolation/upscale (S8c)
+        timeout-minutes: 15
+        run: swift test --package-path macos --filter 'BackgroundRenderTests|ExportInterpolationTests|ExportUpscaleTests' 2>&1 | tee -a macos-test.log
+
+      - name: Test filter presets, colour windows & beauty tracking (S8d)
+        timeout-minutes: 10
+        run: swift test --package-path macos --filter 'FilterPresetTests|LocalColourWindowTests|BeautyTrackingTests' 2>&1 | tee -a macos-test.log
+
+      - name: Test beat speed & script-to-video TTS (S8e)
+        timeout-minutes: 10
+        run: swift test --package-path macos --filter 'BeatVariableSpeedTests|ScriptToVideoTests' 2>&1 | tee -a macos-test.log
+
       - name: Assemble .app bundle
         run: |
           set -euo pipefail
@@ -174,8 +200,8 @@ jobs:
             <key>CFBundleName</key><string>CatCut</string>
             <key>CFBundleDisplayName</key><string>CatCut</string>
             <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleVersion</key><string>0.8.0</string>
-            <key>CFBundleShortVersionString</key><string>0.8.0</string>
+            <key>CFBundleVersion</key><string>0.9.0</string>
+            <key>CFBundleShortVersionString</key><string>0.9.0</string>
             <key>LSMinimumSystemVersion</key><string>14.0</string>
             <key>NSPrincipalClass</key><string>NSApplication</string>
             <key>NSHighResolutionCapable</key><true/>
@@ -206,10 +232,10 @@ jobs:
       - name: Build DMG
         run: |
           set -euo pipefail
-          rm -f CatCut-0.8.0-macos-arm64.dmg
-          hdiutil create -volname CatCut -srcfolder CatCut.app -ov -format UDZO CatCut-0.8.0-macos-arm64.dmg
-          shasum -a 256 CatCut-0.8.0-macos-arm64.dmg | tee dmg-sha256.txt
-          ls -lh CatCut-0.8.0-macos-arm64.dmg
+          rm -f CatCut-0.9.0-macos-arm64.dmg
+          hdiutil create -volname CatCut -srcfolder CatCut.app -ov -format UDZO CatCut-0.9.0-macos-arm64.dmg
+          shasum -a 256 CatCut-0.9.0-macos-arm64.dmg | tee dmg-sha256.txt
+          ls -lh CatCut-0.9.0-macos-arm64.dmg
 
       - name: Verify DMG mounts and app launches from it
         run: |
@@ -217,7 +243,7 @@ jobs:
           MOUNT=/tmp/catcut-dmg-mount
           rm -rf "$MOUNT"
           mkdir -p "$MOUNT"
-          hdiutil attach CatCut-0.8.0-macos-arm64.dmg -mountpoint "$MOUNT" -readonly -noautoopen -nobrowse
+          hdiutil attach CatCut-0.9.0-macos-arm64.dmg -mountpoint "$MOUNT" -readonly -noautoopen -nobrowse
           ls -la "$MOUNT/CatCut.app/Contents/MacOS/"
           OUT=$("$MOUNT/CatCut.app/Contents/MacOS/CatCut" --smoke-test)
           echo "$OUT"
@@ -236,7 +262,7 @@ jobs:
           MOUNT=/tmp/catcut-dmg-install
           rm -rf "$MOUNT" /Applications/CatCut.app
           mkdir -p "$MOUNT"
-          hdiutil attach CatCut-0.8.0-macos-arm64.dmg -mountpoint "$MOUNT" -readonly -noautoopen -nobrowse
+          hdiutil attach CatCut-0.9.0-macos-arm64.dmg -mountpoint "$MOUNT" -readonly -noautoopen -nobrowse
           cp -R "$MOUNT/CatCut.app" /Applications/CatCut.app
           hdiutil detach "$MOUNT" || hdiutil detach "$MOUNT" -force
           test -x /Applications/CatCut.app/Contents/MacOS/CatCut
@@ -251,15 +277,15 @@ jobs:
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v4
         with:
-          name: catcut-macos-s7-dmg
-          path: CatCut-0.8.0-macos-arm64.dmg
+          name: catcut-macos-s8-dmg
+          path: CatCut-0.9.0-macos-arm64.dmg
           retention-days: 7
 
       - name: Upload test log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: catcut-macos-s7-testlog
+          name: catcut-macos-s8-testlog
           path: |
             macos-test.log
             dmg-sha256.txt
