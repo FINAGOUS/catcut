@@ -307,6 +307,10 @@ final class S9CacheSpeedTests: XCTestCase {
         // constant speed), and the view model surfaces the message.
         var farDocument = TimelineDocument()
         try farDocument.appendMain(beatClip(sourceDuration: 2.25, start: 5.0))
+        // appendMain ripples, so it resets startSeconds to the end of
+        // the storyline (0 here); move the clip to 5.0 s by hand so
+        // its window (5.0...7.25) holds no beat from the 0...4 s grid.
+        farDocument.mainStoryline[0].startSeconds = 5.0
         let noBeats = BeatSpeedViewModel(
             document: farDocument,
             selectedClipID: farDocument.mainStoryline[0].id,
