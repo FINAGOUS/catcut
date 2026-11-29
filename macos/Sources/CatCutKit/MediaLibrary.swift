@@ -26,7 +26,10 @@ public final class MediaLibraryStore: ObservableObject {
 
     public var proxySettings = ProxySettings()
     public let proxyManager = ProxyManager()
+    public let libraryManager = MediaLibraryManager()
+    public let optimizedMediaManager = OptimizedMediaManager()
     public let cacheDirectory: URL
+    public let cacheManager: CacheManager
 
     private var taskHandles: [UUID: Task<Void, Never>] = [:]
 
@@ -38,6 +41,7 @@ public final class MediaLibraryStore: ObservableObject {
                 .appendingPathComponent("com.catcut.macos")
                 ?? FileManager.default.temporaryDirectory.appendingPathComponent("com.catcut.macos")
         }
+        self.cacheManager = CacheManager(cacheDirectory: self.cacheDirectory)
     }
 
     // MARK: Disk cache paths
@@ -141,6 +145,64 @@ public final class MediaLibraryStore: ObservableObject {
         updated.proxyTier = tier.rawValue
         proxyStatus[item.id] = .notStarted
         startProxyGeneration(for: updated, tier: tier)
+    }
+
+    // MARK: Optimized media (S8, plan §1.1-3)
+
+    /// Generates optimized media for `item` in the background (same
+    /// pattern as proxy generation: background task + progress + cancel).
+    /// DNxHR fails honestly via the manager (no DNxHR encoder exists in
+    /// the native stack); the task is marked failed with that reason.
+    public func generateOptimizedMedia(for item: MediaItem, kind: OptimizedMediaKind) {
+        let task = BackgroundTask(kind: .optimizedMedia, mediaItemID: item.id, label: "Optimized \(kind.displayName): \(item.name)")
+        backgroundTasks.append(task)
+        let handle = Task {
+            do {
+                for try await progress in self.optimizedMediaManager.generate(
+                    for: item, kind: kind, cacheDir: self.cacheDirectory) {
+                    self.updateTask(task.id, progress: progress, state: .running)
+                }
+                self.updateTask(task.id, progress: 1, state: .done)
+                if let idx = self.items.firstIndex(where: { $0.id == item.id }) {
+                    self.items[idx].optimizedMediaPath = self.optimizedMediaManager.optimizedURL(
+                        for: item, kind: kind, cacheDir: self.cacheDirectory).path
+                    self.items[idx].optimizedMediaKind = kind.displayName
+                    self.items[idx].optimizedMediaStatusRaw = OptimizedMediaStatus.ready.rawValue
+                }
+            } catch is CancellationError {
+                self.setTaskState(task.id, state: .cancelled)
+            } catch {
+                self.updateTask(task.id, progress: 0, state: .failed, errorMessage: error.localizedDescription)
+                if let idx = self.items.firstIndex(where: { $0.id == item.id }) {
+                    self.items[idx].optimizedMediaStatusRaw = OptimizedMediaStatus.failed(reason: error.localizedDescription).rawValue
+                }
+            }
+        }
+        taskHandles[task.id] = handle
+        if let idx = backgroundTasks.firstIndex(where: { $0.id == task.id }) {
+            backgroundTasks[idx].onCancel = { [weak self] in
+                Task { @MainActor in self?.cancelBackgroundTask(id: task.id) }
+            }
+        }
+    }
+
+    // MARK: Cache quota (S8, plan §1.1-6)
+
+    /// Enforces the cache quota (LRU auto-clean across proxies,
+    /// thumbnails, waveforms, transcoded and optimized-media files).
+    public func enforceCacheQuota() -> CacheCleanupResult {
+        cacheManager.enforceQuota()
+    }
+
+    /// Current cache usage, per category, for the size visualization.
+    public func cacheUsage() -> CacheUsageReport {
+        cacheManager.usageReport()
+    }
+
+    /// Warning when the cache lives on an external or network volume, or
+    /// nil for a fast local disk.
+    public func cacheVolumeWarning() -> String? {
+        CacheManager.volumeWarning(for: cacheDirectory)
     }
 
     // MARK: Background work
