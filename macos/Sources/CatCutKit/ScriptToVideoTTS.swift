@@ -178,7 +178,11 @@ public enum ScriptToVideoTTS {
             do {
                 decoded = try await PCMDecoder.decode(url: url, sampleRate: 22050)
             } catch let error as AudioError {
-                if error == .emptyBuffer {
+                // A 0-sample WAV has nothing for AVAssetReader to read, so
+                // the reader refuses to start (.inputStartFailed) instead
+                // of yielding an empty buffer — same meaning here: the
+                // synthesizer produced no audio for this line.
+                if error == .emptyBuffer || error.isInputStartFailed {
                     throw ScriptToVideoTTSError.noAudioProduced(lineIndex: index, text: text)
                 }
                 throw ScriptToVideoTTSError.unreadableOutput(lineIndex: index, text: text, detail: error.localizedDescription)
