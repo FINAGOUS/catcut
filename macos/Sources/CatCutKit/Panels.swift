@@ -640,6 +640,7 @@ public struct ContentView: View {
                     .environmentObject(timeline)
             }
         }
+        .onAppear { docking.timeline = timeline }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu("Workspace") {
@@ -663,10 +664,11 @@ public struct ContentView: View {
     /// S3 right-hand column: tabbed Inspector / Color / Mask & Keying /
     /// Camera. A tab whose panel is floating shows a dock hint instead.
     /// S4 adds Mixer / Audio Effects / Subtitles tabs.
+    /// S5 adds the Recording tab.
     private var rightColumn: some View {
         VStack(spacing: 0) {
             Picker("Panel", selection: $rightTab) {
-                ForEach([PanelID.inspector, .color, .maskKeying, .camera, .mixer, .audioEffects, .subtitles], id: \.self) { panel in
+                ForEach([PanelID.inspector, .color, .maskKeying, .camera, .mixer, .audioEffects, .subtitles, .recording], id: \.self) { panel in
                     Text(panel.title).tag(panel)
                 }
             }
@@ -681,6 +683,7 @@ public struct ContentView: View {
                 case .mixer: MixerPanelView()
                 case .audioEffects: AudioEffectsPanelView()
                 case .subtitles: SubtitlePanelView()
+                case .recording: RecordingPanelView()
                 default: InspectorPanelView()
                 }
             } else {
