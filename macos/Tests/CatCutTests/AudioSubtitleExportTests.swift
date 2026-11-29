@@ -469,7 +469,6 @@ final class AudioSubtitleExportTests: XCTestCase {
         ], layout: .surround71, sampleRate: 48000)
         XCTAssertEqual(bus71.channelCount, 8)
     }
-}
 
     // MARK: Subtitles
 
@@ -583,7 +582,7 @@ final class AudioSubtitleExportTests: XCTestCase {
 
     // MARK: Voiceover + TTS
 
-    func testVoiceoverEnumerationAndCleanFailure() async {
+    func testVoiceoverEnumerationAndCleanFailure() async throws {
         // Enumeration must never throw, even with no hardware.
         let names = VoiceoverRecorder.availableInputNames()
         XCTAssertNotNil(names)
