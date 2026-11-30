@@ -359,6 +359,17 @@ final class S10FeaturesTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: manifest!.path))
     }
 
+    func testModelPartsReassembleToPinnedSHA() throws {
+        // The four shipped parts must reassemble to the pinned
+        // model.mlmodel SHA-256; the loader refuses anything else.
+        let url = try CoreMLSuperResolution.preparedPackageURL()
+        let modelURL = url.appendingPathComponent("Data/com.apple.CoreML/model.mlmodel")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: modelURL.path),
+                      "model.mlmodel must exist after reassembly")
+        let hash = CoreMLSuperResolution.sha256(of: modelURL)
+        XCTAssertEqual(hash, CoreMLSuperResolution.expectedModelSHA256)
+    }
+
     func testRealModelUpscale() throws {
         do {
             _ = try CoreMLSuperResolution.loadModel()
@@ -553,7 +564,7 @@ final class S10FeaturesTests: XCTestCase {
     }
 
     func testWeightPartsReassembleToPinnedSHA() throws {
-        // The two shipped halves must reassemble to the pinned
+        // The six shipped parts must reassemble to the pinned
         // weight.bin SHA-256; the separator refuses anything else.
         let url = try DemucsSeparator.preparedPackageURL()
         let weightURL = url.appendingPathComponent("weights/weight.bin")
