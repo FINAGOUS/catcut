@@ -12,7 +12,11 @@
 // The `.mlpackage` is bundled under
 // `CatCutKit/Resources/Models/RealESRGAN_x4.mlpackage/` (already
 // covered by the target's `.process("Resources")` — no Package.swift
-// change needed) and compiled on first use with
+// change needed). The 66.8 MB `model.mlmodel` ships split into four
+// ~16.7 MB parts (`model.mlmodel.part0`…`part3`) because the GitHub
+// Contents API refuses single files over ~50 MB; the parts are
+// reassembled into Application Support on first use (SHA-256
+// verified, see `preparedPackageURL`) and compiled with
 // `MLModel.compileModel(at:)`; the compiled model is cached in
 // memory for the life of the process, so a multi-frame export pays
 // the compile cost once.
@@ -36,6 +40,7 @@
 import CoreGraphics
 import CoreML
 import CoreVideo
+import CryptoKit
 import Foundation
 
 // MARK: - Engine
@@ -55,6 +60,18 @@ public enum CoreMLSuperResolution {
     /// Model card: compute units `.all` is the verified configuration.
     public static let inputFeatureName = "input"
     public static let outputFeatureName = "activation_out"
+    /// SHA-256 of the publisher's `model.mlmodel`, verified against
+    /// the publisher's zipped `.mlpackage` (SHA-256 of the zip matches
+    /// the model card). A reassembled model that does not match is
+    /// refused, never silently used.
+    public static let expectedModelSHA256 =
+        "6107dc417de87bf974e5b225a2632e2c78f2849265dc897981f482e922050ec9"
+    public static let modelFileName = "model.mlmodel"
+    public static let modelPartNames = [
+        "model.mlmodel.part0", "model.mlmodel.part1",
+        "model.mlmodel.part2", "model.mlmodel.part3",
+    ]
+    public static let modelByteCount = 66_857_221
 
     /// URL of the bundled `.mlpackage`, or nil when the model is not
     /// in this build (older builds / a stripped resource bundle).
@@ -70,6 +87,95 @@ public enum CoreMLSuperResolution {
 
     private static let lock = NSLock()
     private static var cachedModel: MLModel?
+    private static var preparedURLCache: URL?
+
+    /// Returns a directory holding a complete, verified `.mlpackage`.
+    /// Prefers the bundled package when its `model.mlmodel` is
+    /// already whole; otherwise reassembles the four shipped parts
+    /// into Application Support and verifies the SHA-256 before
+    /// returning. Throws `.upscaleModelNotAvailable` when nothing is
+    /// bundled, and `.invalidInput` when the parts do not reassemble
+    /// to the pinned hash.
+    public static func preparedPackageURL() throws -> URL {
+        lock.lock()
+        defer { lock.unlock() }
+        return try preparedPackageURLLocked()
+    }
+
+    /// As `preparedPackageURL`, but the caller must already hold
+    /// `lock` (NSLock is not re-entrant).
+    static func preparedPackageURLLocked() throws -> URL {
+        if let preparedURLCache { return preparedURLCache }
+        guard let bundleURL = bundledPackageURL else {
+            throw AIAutomationError.upscaleModelNotAvailable
+        }
+        let modelDir = bundleURL.appendingPathComponent("Data/com.apple.CoreML")
+        let wholeModel = modelDir.appendingPathComponent(modelFileName)
+        if fileSize(wholeModel) == modelByteCount {
+            preparedURLCache = bundleURL
+            return bundleURL
+        }
+        // Reassemble the parts into Application Support.
+        let support = try FileManager.default.url(
+            for: .applicationSupportDirectory, in: .userDomainMask,
+            appropriateFor: nil, create: true)
+            .appendingPathComponent("CatCut/Models/\(modelName).\(modelExtension)")
+        let targetModelDir = support.appendingPathComponent("Data/com.apple.CoreML")
+        try FileManager.default.createDirectory(
+            at: targetModelDir, withIntermediateDirectories: true)
+        // Copy the small files (manifest) from the bundle.
+        let manifestSrc = bundleURL.appendingPathComponent("Manifest.json")
+        let manifestDst = support.appendingPathComponent("Manifest.json")
+        if FileManager.default.fileExists(atPath: manifestDst.path) {
+            try FileManager.default.removeItem(at: manifestDst)
+        }
+        try FileManager.default.copyItem(at: manifestSrc, to: manifestDst)
+        let targetModel = targetModelDir.appendingPathComponent(modelFileName)
+        // Reassemble only when the cached copy is missing or wrong;
+        // otherwise reuse it (reassembly writes ~67 MB).
+        if fileSize(targetModel) != modelByteCount
+            || sha256(of: targetModel) != expectedModelSHA256 {
+            try reassembleModel(partsFrom: modelDir, to: targetModel)
+            guard sha256(of: targetModel) == expectedModelSHA256 else {
+                try? FileManager.default.removeItem(at: targetModel)
+                throw AIAutomationError.invalidInput(
+                    "reassembled Real-ESRGAN model does not match the pinned SHA-256")
+            }
+        }
+        preparedURLCache = support
+        return support
+    }
+
+    /// Concatenates the shipped parts into `destination`.
+    static func reassembleModel(partsFrom dir: URL, to destination: URL) throws {
+        FileManager.default.createFile(atPath: destination.path, contents: nil)
+        guard let handle = try? FileHandle(forWritingTo: destination) else {
+            throw AIAutomationError.invalidInput("could not create reassembled model file")
+        }
+        defer { try? handle.close() }
+        for part in modelPartNames {
+            let partURL = dir.appendingPathComponent(part)
+            guard let data = try? Data(contentsOf: partURL) else {
+                throw AIAutomationError.invalidInput("missing model part: \(part)")
+            }
+            try handle.write(contentsOf: data)
+        }
+    }
+
+    private static func fileSize(_ url: URL) -> Int? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue
+    }
+
+    /// SHA-256 hex of a file, streamed (the model file is ~67 MB).
+    static func sha256(of url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while let chunk = try? handle.read(upToCount: 1 << 20), !chunk.isEmpty {
+            hasher.update(data: chunk)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
 
     /// Loads (and compiles, on first use) the bundled model. Throws
     /// `.upscaleModelNotAvailable` when no model is bundled, so the
@@ -78,9 +184,7 @@ public enum CoreMLSuperResolution {
         lock.lock()
         defer { lock.unlock() }
         if let cachedModel { return cachedModel }
-        guard let packageURL = bundledPackageURL else {
-            throw AIAutomationError.upscaleModelNotAvailable
-        }
+        let packageURL = try preparedPackageURLLocked()
         let config = MLModelConfiguration()
         config.computeUnits = .all
         let compiled: URL
@@ -103,6 +207,7 @@ public enum CoreMLSuperResolution {
         lock.lock()
         defer { lock.unlock() }
         cachedModel = nil
+        preparedURLCache = nil
     }
 
     // MARK: - Full-frame upscale
