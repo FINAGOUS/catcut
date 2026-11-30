@@ -1,11 +1,11 @@
-# CatCut macOS native — S9 last mile build (manual trigger only).
+# CatCut macOS native — S10 bundled content build (manual trigger only).
 # Builds the Swift Package, runs XCTest, assembles the .app bundle
 # (ad-hoc signed), smoke-tests it, builds a .dmg with hdiutil, mounts the
 # DMG and launches the app from it, then uploads the DMG as a private
 # workflow artifact. No Release is created. No GPL encoder is involved.
 # Pattern reused from v2-build.yml (pinned checkout SHA, artifact uploads).
 
-name: Build CatCut macOS (S9)
+name: Build CatCut macOS (S10)
 
 on:
   workflow_dispatch:
@@ -190,6 +190,12 @@ jobs:
         timeout-minutes: 10
         run: swift test --package-path macos --filter 'S9MediaTests|S9CacheSpeedTests|S9TextExportTests|S9MergeTests' 2>&1 | tee -a macos-test.log
 
+      # S10 bundled content: every .cube parses and matches its grade,
+      # preset lists cover their engines, demo media is present.
+      - name: Test S10 bundled content (S10)
+        timeout-minutes: 10
+        run: swift test --package-path macos --filter 'S10ContentTests' 2>&1 | tee -a macos-test.log
+
       - name: Assemble .app bundle
         run: |
           set -euo pipefail
@@ -197,6 +203,21 @@ jobs:
           rm -rf "$APP"
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
           cp macos/.build/release/CatCut "$APP/Contents/MacOS/CatCut"
+          # S10 bundled content: SwiftPM emits CatCutKit's resources as
+          # a *.bundle next to the binary. Copy every resource bundle
+          # into the .app or fail loudly — a missing bundle means the
+          # LUTs/demo media silently vanish from the installed app.
+          ls macos/.build/release/*.bundle
+          for b in macos/.build/release/*.bundle; do
+            cp -R "$b" "$APP/Contents/Resources/"
+          done
+          echo "--- .app contents ---"
+          du -sh "$APP"
+          find "$APP/Contents/Resources" -type f | sort
+          echo "--- bundled .cube count (expect 26) ---"
+          test "$(find "$APP/Contents/Resources" -type f -name '*.cube' | wc -l | tr -d ' ')" = "26"
+          test -n "$(find "$APP/Contents/Resources" -type f -name 'demo-*.mp4')"
+          echo "Bundled content present in .app: OK"
           cat > "$APP/Contents/Info.plist" <<'PLIST'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -207,8 +228,8 @@ jobs:
             <key>CFBundleName</key><string>CatCut</string>
             <key>CFBundleDisplayName</key><string>CatCut</string>
             <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleVersion</key><string>0.10.0</string>
-            <key>CFBundleShortVersionString</key><string>0.10.0</string>
+            <key>CFBundleVersion</key><string>0.11.0</string>
+            <key>CFBundleShortVersionString</key><string>0.11.0</string>
             <key>LSMinimumSystemVersion</key><string>14.0</string>
             <key>NSPrincipalClass</key><string>NSApplication</string>
             <key>NSHighResolutionCapable</key><true/>
@@ -239,10 +260,10 @@ jobs:
       - name: Build DMG
         run: |
           set -euo pipefail
-          rm -f CatCut-0.10.0-macos-arm64.dmg
-          hdiutil create -volname CatCut -srcfolder CatCut.app -ov -format UDZO CatCut-0.10.0-macos-arm64.dmg
-          shasum -a 256 CatCut-0.10.0-macos-arm64.dmg | tee dmg-sha256.txt
-          ls -lh CatCut-0.10.0-macos-arm64.dmg
+          rm -f CatCut-0.11.0-macos-arm64.dmg
+          hdiutil create -volname CatCut -srcfolder CatCut.app -ov -format UDZO CatCut-0.11.0-macos-arm64.dmg
+          shasum -a 256 CatCut-0.11.0-macos-arm64.dmg | tee dmg-sha256.txt
+          ls -lh CatCut-0.11.0-macos-arm64.dmg
 
       - name: Verify DMG mounts and app launches from it
         run: |
@@ -250,7 +271,7 @@ jobs:
           MOUNT=/tmp/catcut-dmg-mount
           rm -rf "$MOUNT"
           mkdir -p "$MOUNT"
-          hdiutil attach CatCut-0.10.0-macos-arm64.dmg -mountpoint "$MOUNT" -readonly -noautoopen -nobrowse
+          hdiutil attach CatCut-0.11.0-macos-arm64.dmg -mountpoint "$MOUNT" -readonly -noautoopen -nobrowse
           ls -la "$MOUNT/CatCut.app/Contents/MacOS/"
           OUT=$("$MOUNT/CatCut.app/Contents/MacOS/CatCut" --smoke-test)
           echo "$OUT"
@@ -269,7 +290,7 @@ jobs:
           MOUNT=/tmp/catcut-dmg-install
           rm -rf "$MOUNT" /Applications/CatCut.app
           mkdir -p "$MOUNT"
-          hdiutil attach CatCut-0.10.0-macos-arm64.dmg -mountpoint "$MOUNT" -readonly -noautoopen -nobrowse
+          hdiutil attach CatCut-0.11.0-macos-arm64.dmg -mountpoint "$MOUNT" -readonly -noautoopen -nobrowse
           cp -R "$MOUNT/CatCut.app" /Applications/CatCut.app
           hdiutil detach "$MOUNT" || hdiutil detach "$MOUNT" -force
           test -x /Applications/CatCut.app/Contents/MacOS/CatCut
@@ -277,6 +298,17 @@ jobs:
           echo "$OUT"
           echo "$OUT" | grep -q "CatCut macOS smoke OK"
           echo "Launched from /Applications: OK"
+          # S10: the bundled content must survive install — count the
+          # .cube files and demo clips inside the INSTALLED app, and
+          # report the installed size (this is the number the user sees).
+          echo "--- installed .app size ---"
+          du -sh /Applications/CatCut.app
+          du -sh /Applications/CatCut.app/Contents/Resources
+          echo "--- installed bundled content ---"
+          find /Applications/CatCut.app/Contents/Resources -type f -name '*.cube' | sort
+          test "$(find /Applications/CatCut.app/Contents/Resources -type f -name '*.cube' | wc -l | tr -d ' ')" = "26"
+          test -n "$(find /Applications/CatCut.app/Contents/Resources -type f -name 'demo-*.mp4')"
+          echo "INSTALLED BUNDLED CONTENT: 26 .cube + demo media present: OK"
           rm -rf /Applications/CatCut.app
           test ! -e /Applications/CatCut.app
           echo "INSTALL SELF-TEST: PASS (installed, launched from /Applications, removed, directory cleaned)"
@@ -284,15 +316,15 @@ jobs:
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v4
         with:
-          name: catcut-macos-s9-dmg
-          path: CatCut-0.10.0-macos-arm64.dmg
+          name: catcut-macos-s10-dmg
+          path: CatCut-0.11.0-macos-arm64.dmg
           retention-days: 7
 
       - name: Upload test log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: catcut-macos-s9-testlog
+          name: catcut-macos-s10-testlog
           path: |
             macos-test.log
             dmg-sha256.txt
