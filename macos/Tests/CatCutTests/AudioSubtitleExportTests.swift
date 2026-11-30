@@ -545,15 +545,19 @@ final class AudioSubtitleExportTests: XCTestCase {
         XCTAssertGreaterThan(after, 0.015, "burn-in must draw visible text into the bottom band")
     }
 
-    func testAutoSubtitleHookHonestError() async {
-        XCTAssertFalse(AutoSubtitleService.isAvailable)
+    func testAutoSubtitleMissingFileFailsHonestly() async {
+        // S10: auto-subtitles now run on the Speech framework. A
+        // missing file still fails honestly — with a "not found"
+        // recognition error, never a silent empty transcript.
         do {
             _ = try await AutoSubtitleService.transcribe(audioURL: dir.appendingPathComponent("none.m4a"))
-            XCTFail("auto-subtitle must throw when no transcriber model is installed")
+            XCTFail("auto-subtitle must throw for a missing audio file")
         } catch let error as SubtitleError {
-            XCTAssertEqual(error, .transcriberNotInstalled)
-            XCTAssertTrue(error.localizedDescription.contains("not available"),
-                          "the hook must say plainly that no model is installed")
+            guard case .speechRecognitionFailed(let detail) = error else {
+                XCTFail("wrong SubtitleError case: \(error)"); return
+            }
+            XCTAssertTrue(detail.contains("not found"),
+                          "the error must say the file was not found, got: \(detail)")
         } catch {
             XCTFail("wrong error type: \(error)")
         }
