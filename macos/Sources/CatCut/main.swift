@@ -8,6 +8,7 @@ import CatCutKit
 @main
 struct CatCutMain: App {
     @StateObject private var docking = DockingManager()
+    @State private var showOnboarding = false
 
     init() {
         let args = CommandLine.arguments
@@ -25,11 +26,23 @@ struct CatCutMain: App {
         WindowGroup {
             ContentView()
                 .environmentObject(docking)
-                .onAppear { docking.windowsEnabled = true }
+                .onAppear {
+                    docking.windowsEnabled = true
+                    if !OnboardingState.isCompleted() { showOnboarding = true }
+                }
                 .frame(minWidth: 900, minHeight: 600)
+                .sheet(isPresented: $showOnboarding) {
+                    OnboardingView(onDone: {
+                        OnboardingState.markCompleted()
+                        showOnboarding = false
+                    })
+                    .environmentObject(docking)
+                }
         }
         .commands {
             CommandMenu("Workspace") {
+                Button("Show Onboarding…") { showOnboarding = true }
+                Divider()
                 ForEach(WorkspacePreset.allCases, id: \.self) { preset in
                     Button(preset.displayName) { docking.applyPreset(preset) }
                 }
