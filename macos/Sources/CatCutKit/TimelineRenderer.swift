@@ -901,7 +901,8 @@ public enum TimelineRenderer {
                 continue
             }
             let url: URL
-            if useProxy {
+            // Stills have no proxy file; always use the original.
+            if useProxy && item.kind != .image {
                 do {
                     let status = proxyManager.status(for: mediaId)
                     url = try proxyManager.playbackURL(for: item, proxyStatus: status, preferProxy: true, cacheDir: cacheDir)
@@ -953,7 +954,8 @@ public enum TimelineRenderer {
                 continue
             }
             let url: URL
-            if useProxy {
+            // Stills have no proxy file; always use the original.
+            if useProxy && item.kind != .image {
                 do {
                     let status = proxyManager.status(for: mediaId)
                     url = try proxyManager.playbackURL(for: item, proxyStatus: status, preferProxy: true, cacheDir: cacheDir)
