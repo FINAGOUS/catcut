@@ -326,13 +326,21 @@ public final class SubtitlePanelViewModel: ObservableObject {
         return TextStylePresets.apply(style, to: &track)
     }
 
-    /// Auto-subtitle hook: honestly reports that no transcriber model
-    /// is installed instead of faking a transcript.
+    /// Auto-subtitles (S10): transcribes the clip's speech on device
+    /// and appends the returned cues — with per-word timings — to the
+    /// panel's track. The caller commits the track to the document
+    /// (see the Auto-subtitle button below).
     public func runAutoSubtitle(audioURL: URL) async {
         isTranscribing = true
+        autoSubtitleError = nil
         defer { isTranscribing = false }
         do {
-            _ = try await AutoSubtitleService.transcribe(audioURL: audioURL)
+            let cues = try await AutoSubtitleService.transcribe(
+                audioURL: audioURL, locale: Locale(identifier: track.primaryLanguage))
+            var updated = track
+            updated.cues.append(contentsOf: cues)
+            updated.cues.sort { $0.startSeconds < $1.startSeconds }
+            track = updated
         } catch {
             autoSubtitleError = error.localizedDescription
         }
@@ -345,14 +353,33 @@ public struct SubtitlePanelView: View {
 
     public init() {}
 
+    /// The selected timeline clip's original audio file, for
+    /// auto-subtitling. Images have no speech; unselected or
+    /// adjustment-layer clips have no media.
+    private var selectedClipAudioURL: URL? {
+        guard let clip = docking.timeline?.selectedClip,
+              let mediaId = clip.mediaId,
+              let item = docking.mediaLibrary.items.first(where: { $0.id == mediaId }),
+              item.kind == .video || item.kind == .audio else { return nil }
+        return docking.mediaLibrary.originalURL(for: item)
+    }
+
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Subtitles").font(.headline)
             HStack {
                 Button("Auto-subtitle…") {
-                    Task { await model.runAutoSubtitle(audioURL: URL(fileURLWithPath: "/dev/null")) }
+                    guard let url = selectedClipAudioURL else { return }
+                    Task {
+                        await model.runAutoSubtitle(audioURL: url)
+                        // The exporter burns in from
+                        // `TimelineDocument.subtitles`, so commit the
+                        // transcribed track (same as "Apply style").
+                        docking.timeline?.document.commitSubtitleTrack(model.track)
+                    }
                 }
-                .disabled(model.isTranscribing)
+                .disabled(model.isTranscribing || selectedClipAudioURL == nil)
+                .help("Transcribe the selected clip's speech into subtitles")
                 Picker("Format", selection: $model.track.sidecarFormat) {
                     ForEach(SidecarFormat.allCases, id: \.self) { format in
                         Text(format.rawValue.uppercased()).tag(format)
