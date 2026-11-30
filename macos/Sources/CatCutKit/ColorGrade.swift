@@ -864,6 +864,94 @@ public struct LUTLibrary: Codable, Equatable {
     }
 }
 
+// MARK: - Bundled content library (S10)
+//
+// The .cube files under Resources/LUTs are baked from the 12 filter
+// presets in FilterPresets.swift with the app's own grade math
+// (`buildColorLUT`), in both 17^3 (fast preview) and 33^3 (export
+// quality) grids, plus a neutral identity LUT in both sizes. They are
+// real files in the app bundle — not generated at runtime — so the LUT
+// library works with no project open. `BundledLUTs` is the manifest:
+// the single source of truth for which files exist, so a missing or
+// misnamed file fails a test instead of silently vanishing from the UI.
+// Demo media lives under Resources/DemoMedia (generated test clips,
+// clearly labelled demo content, not stock footage).
+
+public enum BundledLUTs {
+    /// One bundled .cube file.
+    public struct BundledLUTFile: Equatable {
+        /// Resource name without extension (e.g. "ember-warm", "ember-warm-33").
+        public var resourceName: String
+        /// Filter preset id the LUT was baked from; nil for neutral identity.
+        public var presetId: String?
+        /// Grid size (17 or 33).
+        public var size: Int
+
+        public init(resourceName: String, presetId: String?, size: Int) {
+            self.resourceName = resourceName
+            self.presetId = presetId
+            self.size = size
+        }
+    }
+
+    /// All 26 bundled .cube files: 12 presets x 2 grid sizes + identity x 2.
+    public static let files: [BundledLUTFile] = {
+        var out: [BundledLUTFile] = []
+        for preset in FilterPresets.all {
+            out.append(BundledLUTFile(resourceName: preset.id, presetId: preset.id, size: 17))
+            out.append(BundledLUTFile(resourceName: "\(preset.id)-33", presetId: preset.id, size: 33))
+        }
+        out.append(BundledLUTFile(resourceName: "identity", presetId: nil, size: 17))
+        out.append(BundledLUTFile(resourceName: "identity-33", presetId: nil, size: 33))
+        return out
+    }()
+
+    /// The CatCutKit resource bundle. This accessor lives in CatCutKit,
+    /// so it resolves to CatCutKit's bundle — not the test target's —
+    /// when called from tests.
+    public static var bundle: Bundle { Bundle.module }
+
+    public static func url(for file: BundledLUTFile) -> URL? {
+        bundle.url(forResource: file.resourceName, withExtension: "cube", subdirectory: "LUTs")
+    }
+
+    public static func cubeText(for file: BundledLUTFile) throws -> String {
+        guard let url = url(for: file) else {
+            throw ColorError.invalidCube(reason: "bundled LUT missing from bundle: \(file.resourceName).cube")
+        }
+        return try String(contentsOf: url, encoding: .utf8)
+    }
+
+    public static func load(_ file: BundledLUTFile) throws -> CubeLUT {
+        try parseCube(try cubeText(for: file))
+    }
+
+    /// The whole bundled set as a LUTLibrary: 17^3 entries named after
+    /// the preset, 33^3 entries suffixed " (33)", identity as "Neutral".
+    public static func bundledLibrary() throws -> LUTLibrary {
+        var entries: [LUTLibraryEntry] = []
+        for file in files {
+            let text = try cubeText(for: file)
+            if let id = file.presetId, let preset = FilterPresets.preset(id: id) {
+                let name = file.size == 33 ? "\(preset.name) (33)" : preset.name
+                entries.append(LUTLibraryEntry(name: name, category: preset.category, cubeText: text))
+            } else {
+                let name = file.size == 33 ? "Neutral Identity (33)" : "Neutral Identity"
+                entries.append(LUTLibraryEntry(name: name, category: "Neutral", cubeText: text))
+            }
+        }
+        return LUTLibrary(entries: entries)
+    }
+
+    /// Bundled demo clips (resource names without extension) under
+    /// Resources/DemoMedia. Generated test clips, not stock footage.
+    public static let demoMediaFiles = ["demo-color-bars", "demo-test-pattern"]
+
+    public static func demoMediaURL(named name: String) -> URL? {
+        bundle.url(forResource: name, withExtension: "mp4", subdirectory: "DemoMedia")
+    }
+}
+
 // MARK: - Reference stills & before/after
 
 public struct ReferenceStill: Codable, Equatable {
