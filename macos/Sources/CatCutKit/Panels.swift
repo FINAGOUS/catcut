@@ -46,12 +46,7 @@ public struct MediaLibraryPanelView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             PanelHeader(title: "Media Library", panel: .mediaLibrary)
-            if let library = docking.mediaLibrary {
-                MediaLibraryContentView(library: library, timeline: docking.timeline)
-            } else {
-                Text("Media library not ready.")
-                    .foregroundStyle(.secondary)
-            }
+            MediaLibraryContentView(library: docking.mediaLibrary, timeline: docking.timeline)
         }
         .padding(12)
     }
@@ -626,12 +621,7 @@ public struct InspectorPanelView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             PanelHeader(title: "Inspector", panel: .inspector)
-            if let library = docking.mediaLibrary {
-                InspectorContentView(library: library)
-            } else {
-                Text("Nothing selected.")
-                    .foregroundStyle(.secondary)
-            }
+            InspectorContentView(library: docking.mediaLibrary)
         }
         .padding(12)
     }
