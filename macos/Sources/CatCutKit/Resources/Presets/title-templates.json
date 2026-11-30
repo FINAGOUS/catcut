@@ -1,0 +1,299 @@
+{
+  "kind": "CatCut title templates",
+  "templates": [
+    {
+      "id": "headline-pop",
+      "name": "Headline Pop",
+      "role": "Title",
+      "suggestedDurationSeconds": 4,
+      "fontName": "Helvetica-Bold",
+      "fontSize": 64,
+      "bold": true,
+      "italic": false,
+      "fill": {
+        "r": 1,
+        "g": 0.85,
+        "b": 0,
+        "a": 1
+      },
+      "strokeWidth": 3,
+      "positionY": 0.5,
+      "tracking": 0,
+      "backgroundBar": false,
+      "karaoke": false
+    },
+    {
+      "id": "clean-lower-third",
+      "name": "Clean Lower Third",
+      "role": "Lower third",
+      "suggestedDurationSeconds": 5,
+      "fontName": "Helvetica",
+      "fontSize": 36,
+      "bold": false,
+      "italic": false,
+      "fill": {
+        "r": 1,
+        "g": 1,
+        "b": 1,
+        "a": 1
+      },
+      "strokeWidth": 0,
+      "positionY": 0.85,
+      "tracking": 0,
+      "backgroundBar": true,
+      "karaoke": false
+    },
+    {
+      "id": "bold-outline",
+      "name": "Bold Outline",
+      "role": "Title",
+      "suggestedDurationSeconds": 4,
+      "fontName": "Helvetica-Bold",
+      "fontSize": 56,
+      "bold": true,
+      "italic": false,
+      "fill": {
+        "r": 1,
+        "g": 1,
+        "b": 1,
+        "a": 1
+      },
+      "strokeWidth": 6,
+      "positionY": 0.5,
+      "tracking": 0,
+      "backgroundBar": false,
+      "karaoke": false
+    },
+    {
+      "id": "soft-shadow",
+      "name": "Soft Shadow",
+      "role": "Caption",
+      "suggestedDurationSeconds": 5,
+      "fontName": "Helvetica",
+      "fontSize": 44,
+      "bold": false,
+      "italic": false,
+      "fill": {
+        "r": 1,
+        "g": 1,
+        "b": 1,
+        "a": 1
+      },
+      "strokeWidth": 1.5,
+      "positionY": 0.82,
+      "tracking": 0,
+      "backgroundBar": false,
+      "karaoke": false
+    },
+    {
+      "id": "news-bar",
+      "name": "News Bar",
+      "role": "Banner",
+      "suggestedDurationSeconds": 5,
+      "fontName": "Helvetica-Bold",
+      "fontSize": 40,
+      "bold": true,
+      "italic": false,
+      "fill": {
+        "r": 1,
+        "g": 1,
+        "b": 1,
+        "a": 1
+      },
+      "strokeWidth": 0,
+      "positionY": 0.88,
+      "tracking": 0,
+      "backgroundBar": true,
+      "karaoke": false
+    },
+    {
+      "id": "karaoke-pop",
+      "name": "Karaoke Pop",
+      "role": "Karaoke",
+      "suggestedDurationSeconds": 6,
+      "fontName": "Helvetica-Bold",
+      "fontSize": 48,
+      "bold": true,
+      "italic": false,
+      "fill": {
+        "r": 1,
+        "g": 1,
+        "b": 1,
+        "a": 1
+      },
+      "strokeWidth": 2,
+      "positionY": 0.8,
+      "tracking": 0,
+      "backgroundBar": false,
+      "karaoke": true
+    },
+    {
+      "id": "cinema-title",
+      "name": "Cinema Title",
+      "role": "Title",
+      "suggestedDurationSeconds": 5,
+      "fontName": "Helvetica-Light",
+      "fontSize": 72,
+      "bold": false,
+      "italic": false,
+      "fill": {
+        "r": 1,
+        "g": 1,
+        "b": 1,
+        "a": 1
+      },
+      "strokeWidth": 0,
+      "positionY": 0.42,
+      "tracking": 4,
+      "backgroundBar": false,
+      "karaoke": false
+    },
+    {
+      "id": "neon-night",
+      "name": "Neon Night",
+      "role": "Title",
+      "suggestedDurationSeconds": 4,
+      "fontName": "Helvetica-Bold",
+      "fontSize": 52,
+      "bold": true,
+      "italic": false,
+      "fill": {
+        "r": 0.4,
+        "g": 1,
+        "b": 0.9,
+        "a": 1
+      },
+      "strokeWidth": 1,
+      "positionY": 0.5,
+      "tracking": 0,
+      "backgroundBar": false,
+      "karaoke": false
+    },
+    {
+      "id": "minimal-caption",
+      "name": "Minimal Caption",
+      "role": "Caption",
+      "suggestedDurationSeconds": 5,
+      "fontName": "Helvetica",
+      "fontSize": 28,
+      "bold": false,
+      "italic": false,
+      "fill": {
+        "r": 1,
+        "g": 1,
+        "b": 1,
+        "a": 0.95
+      },
+      "strokeWidth": 0,
+      "positionY": 0.9,
+      "tracking": 0,
+      "backgroundBar": true,
+      "karaoke": false
+    },
+    {
+      "id": "warm-highlight",
+      "name": "Warm Highlight",
+      "role": "Lower third",
+      "suggestedDurationSeconds": 5,
+      "fontName": "Helvetica-Bold",
+      "fontSize": 46,
+      "bold": true,
+      "italic": false,
+      "fill": {
+        "r": 1,
+        "g": 0.95,
+        "b": 0.8,
+        "a": 1
+      },
+      "strokeWidth": 1,
+      "positionY": 0.78,
+      "tracking": 0,
+      "backgroundBar": true,
+      "karaoke": false
+    },
+    {
+      "id": "title-card",
+      "name": "Title Card",
+      "role": "Title",
+      "suggestedDurationSeconds": 5,
+      "fontName": "Helvetica-Bold",
+      "fontSize": 88,
+      "bold": true,
+      "italic": false,
+      "fill": {
+        "r": 1,
+        "g": 1,
+        "b": 1,
+        "a": 1
+      },
+      "strokeWidth": 2,
+      "positionY": 0.5,
+      "tracking": 6,
+      "backgroundBar": false,
+      "karaoke": false
+    },
+    {
+      "id": "top-banner",
+      "name": "Top Banner",
+      "role": "Banner",
+      "suggestedDurationSeconds": 5,
+      "fontName": "Helvetica-Bold",
+      "fontSize": 40,
+      "bold": true,
+      "italic": false,
+      "fill": {
+        "r": 1,
+        "g": 1,
+        "b": 1,
+        "a": 1
+      },
+      "strokeWidth": 0,
+      "positionY": 0.08,
+      "tracking": 0,
+      "backgroundBar": true,
+      "karaoke": false
+    },
+    {
+      "id": "quote-italic",
+      "name": "Quote Italic",
+      "role": "Title",
+      "suggestedDurationSeconds": 6,
+      "fontName": "Helvetica",
+      "fontSize": 40,
+      "bold": false,
+      "italic": true,
+      "fill": {
+        "r": 1,
+        "g": 0.95,
+        "b": 0.8,
+        "a": 1
+      },
+      "strokeWidth": 1,
+      "positionY": 0.5,
+      "tracking": 1,
+      "backgroundBar": false,
+      "karaoke": false
+    },
+    {
+      "id": "caption-bold",
+      "name": "Caption Bold",
+      "role": "Caption",
+      "suggestedDurationSeconds": 4,
+      "fontName": "Helvetica-Bold",
+      "fontSize": 32,
+      "bold": true,
+      "italic": false,
+      "fill": {
+        "r": 1,
+        "g": 0.85,
+        "b": 0,
+        "a": 1
+      },
+      "strokeWidth": 2,
+      "positionY": 0.92,
+      "tracking": 0,
+      "backgroundBar": false,
+      "karaoke": false
+    }
+  ]
+}
