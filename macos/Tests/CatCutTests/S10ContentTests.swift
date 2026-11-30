@@ -8,8 +8,12 @@ import XCTest
 // from (checked at exact grid nodes, so no interpolation tolerance
 // is involved), and is listed in the BundledLUTs manifest; every
 // exposed preset list covers exactly what its engine supports; the
-// demo clips are present and non-trivial. Pure model/file code —
-// no GPU, no encoder, no app launch.
+// demo clips are present and non-trivial; every bundled .wav parses
+// as valid 48 kHz stereo PCM with real content; the JSON preset
+// catalogues match the Swift lists field for field. Pure model/file
+// code — no GPU, no encoder, no app launch. The 4K ProRes clips are
+// rendered at BUILD TIME, so they exist in the installed app only
+// and are verified by the workflow's install self-test, not here.
 
 // Deterministic grid probes: (r, g, b) node coordinates in a 17^3 grid
 // (doubled for 33^3). Covers corners, primaries, secondaries, greys
@@ -232,6 +236,99 @@ final class S10ContentTests: XCTestCase {
             let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
             let size = (attrs[.size] as? NSNumber)?.intValue ?? 0
             XCTAssertGreaterThan(size, 50_000, "\(name).mp4 is suspiciously small")
+        }
+        // Build-time ProRes clips must NOT exist at test time: they are
+        // rendered by the workflow into the installed app only. If this
+        // ever returns non-nil, someone committed a multi-hundred-MB
+        // .mov to git by mistake.
+        for name in BundledLUTs.generatedSampleMediaFiles {
+            XCTAssertNil(BundledLUTs.generatedSampleMediaURL(named: name),
+                         "build-time clip present in test bundle: \(name)")
+        }
+        XCTAssertEqual(BundledLUTs.generatedSampleMediaFiles,
+                       ["demo-4k-color-bars", "demo-4k-gradient-motion", "demo-4k-countdown", "demo-4k-noise"])
+    }
+
+    // MARK: - Bundled audio (synthesised, CC0)
+
+    func testBundledAudioFiles() throws {
+        XCTAssertEqual(BundledAudio.files.count, 14)
+        XCTAssertEqual(BundledAudio.files.filter { $0.kind == "pad" }.count, 4)
+        XCTAssertEqual(BundledAudio.files.filter { $0.kind == "loop" }.count, 2)
+        XCTAssertEqual(BundledAudio.files.filter { $0.kind == "sfx" }.count, 6)
+        XCTAssertEqual(BundledAudio.files.filter { $0.kind == "bed" }.count, 2)
+        for file in BundledAudio.files {
+            let url = BundledAudio.url(for: file)
+            XCTAssertNotNil(url, "bundled audio missing: \(file.resourceName).wav")
+            let info = try BundledAudio.wavInfo(for: file)
+            XCTAssertEqual(info.sampleRate, 48000, file.resourceName)
+            XCTAssertEqual(info.channels, 2, file.resourceName)
+            XCTAssertEqual(info.bitsPerSample, 16, file.resourceName)
+            XCTAssertEqual(info.durationSeconds, file.durationSeconds, accuracy: 0.05,
+                           file.resourceName)
+            XCTAssertGreaterThan(info.dataBytes, 1_000, file.resourceName)
+            // Real content: audible but never clipped.
+            XCTAssertGreaterThan(info.peak, 0.05, file.resourceName)
+            XCTAssertLessThanOrEqual(info.peak, 0.999, file.resourceName)
+        }
+    }
+
+    // MARK: - JSON preset catalogues match the Swift lists
+
+    private func catalogue(_ name: String) throws -> [[String: Any]] {
+        let data = try BundledPresets.jsonData(forResource: name)
+        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        XCTAssertNotNil(json, "\(name).json must be a JSON object")
+        let key = name == "title-templates" ? "templates" : "presets"
+        return (json?[key] as? [[String: Any]]) ?? []
+    }
+
+    func testPresetCataloguesMatchSwift() throws {
+        XCTAssertEqual(BundledPresets.files,
+                       ["filter-presets", "transition-presets", "title-templates"])
+
+        let filters = try catalogue("filter-presets")
+        XCTAssertEqual(filters.count, FilterPresets.all.count)
+        for (entry, preset) in zip(filters, FilterPresets.all) {
+            XCTAssertEqual(entry["id"] as? String, preset.id)
+            XCTAssertEqual(entry["name"] as? String, preset.name)
+            XCTAssertEqual(entry["category"] as? String, preset.category)
+            XCTAssertEqual(entry["blurb"] as? String, preset.blurb)
+            let grade = entry["grade"] as? [String: Any]
+            XCTAssertEqual(grade?["brightness"] as? Double, preset.grade.brightness, accuracy: 1e-9, preset.id)
+            XCTAssertEqual(grade?["contrast"] as? Double, preset.grade.contrast, accuracy: 1e-9, preset.id)
+            XCTAssertEqual(grade?["saturation"] as? Double, preset.grade.saturation, accuracy: 1e-9, preset.id)
+            let wb = grade?["whiteBalance"] as? [String: Any]
+            XCTAssertEqual(wb?["temperature"] as? Double, preset.grade.whiteBalance.temperature, accuracy: 1e-9, preset.id)
+            XCTAssertEqual(wb?["tint"] as? Double, preset.grade.whiteBalance.tint, accuracy: 1e-9, preset.id)
+        }
+
+        let transitions = try catalogue("transition-presets")
+        XCTAssertEqual(transitions.count, TransitionPresets.all.count)
+        XCTAssertEqual(Set(transitions.compactMap { $0["kind"] as? String }),
+                       Set(TransitionKind.allCases.map { $0.rawValue }))
+        for entry in transitions {
+            guard let kind = entry["kind"] as? String,
+                  let preset = TransitionPresets.preset(for: TransitionKind(rawValue: kind) ?? .dissolve),
+                  kind == preset.kind.rawValue
+            else { XCTFail("unknown transition kind in catalogue: \(entry)"); continue }
+            XCTAssertEqual(entry["displayName"] as? String, preset.displayName, kind)
+            XCTAssertEqual(entry["category"] as? String, preset.category, kind)
+            XCTAssertEqual(entry["blurb"] as? String, preset.blurb, kind)
+            XCTAssertEqual(entry["defaultDurationSeconds"] as? Double,
+                           preset.defaultDurationSeconds, accuracy: 1e-9, kind)
+        }
+
+        let titles = try catalogue("title-templates")
+        XCTAssertEqual(titles.count, TextStylePresets.all.count)
+        for (entry, template) in zip(titles, TextStylePresets.titleTemplates) {
+            XCTAssertEqual(entry["id"] as? String, template.style.id)
+            XCTAssertEqual(entry["name"] as? String, template.style.name)
+            XCTAssertEqual(entry["role"] as? String, template.role)
+            XCTAssertEqual(entry["suggestedDurationSeconds"] as? Double,
+                           template.suggestedDurationSeconds, accuracy: 1e-9, template.style.id)
+            XCTAssertEqual(entry["fontSize"] as? Double, template.style.fontSize, accuracy: 1e-9, template.style.id)
+            XCTAssertEqual(entry["fontName"] as? String, template.style.fontName, template.style.id)
         }
     }
 }
