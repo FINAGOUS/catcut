@@ -147,3 +147,29 @@ public struct AIEffects: Codable, Equatable {
         self.morphCut = morphCut
     }
 }
+
+// MARK: - Bridge to the S0 project model (S10)
+//
+// `TimelineDocument.aiEffects` (S7) held the plans only in memory:
+// saving a .catcut project dropped them, and loading one could never
+// restore them. The S0 project now carries them under
+// `CatCutProject.macos.aiEffects` (macOS-only namespace; v1 format
+// unchanged, lenient decode). These two calls are the copy, both
+// ways; the project load/save call sites invoke them (integration:
+// call `storeAIEffects(from:)` before `ProjectStore.save`, and
+// `restoreAIEffects(to:)` after `ProjectStore.load`).
+
+public extension CatCutProject {
+    /// Copies the document's AI effects into the project for saving.
+    mutating func storeAIEffects(from document: TimelineDocument) {
+        macos.aiEffects = document.aiEffects
+    }
+
+    /// Restores saved AI effects onto a document after loading.
+    /// A project with no saved effects leaves the document untouched.
+    func restoreAIEffects(to document: inout TimelineDocument) {
+        if let effects = macos.aiEffects {
+            document.aiEffects = effects
+        }
+    }
+}
