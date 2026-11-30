@@ -316,6 +316,11 @@ public struct SubtitleCue: Codable, Equatable {
     public var style: String?
     /// Second-language line for dual subtitles; nil means single-language.
     public var secondary: String? = nil
+    /// Word-level timestamps (S10): written by auto-subtitle
+    /// transcription and hand editing; nil means the cue has no word
+    /// timings (old projects, hand-typed cues). Karaoke burn-in and
+    /// text-based cutting use these when present.
+    public var words: [WordTimestamp]? = nil
 
     /// Dual-subtitle alias for `text`: the primary-language line.
     public var primary: String {
@@ -329,7 +334,8 @@ public struct SubtitleCue: Codable, Equatable {
         endSeconds: Double = 0,
         text: String = "",
         style: String? = nil,
-        secondary: String? = nil
+        secondary: String? = nil,
+        words: [WordTimestamp]? = nil
     ) {
         self.id = id
         self.startSeconds = startSeconds
@@ -337,6 +343,7 @@ public struct SubtitleCue: Codable, Equatable {
         self.text = text
         self.style = style
         self.secondary = secondary
+        self.words = words
     }
 
     /// Dual-subtitle convenience init: `primary` is the primary-language line.
@@ -352,6 +359,7 @@ public struct SubtitleCue: Codable, Equatable {
         text = c.decodeOrDefault(String.self, forKey: .text, default: "")
         style = try c.decodeIfPresent(String.self, forKey: .style)
         secondary = try c.decodeIfPresent(String.self, forKey: .secondary)
+        words = try c.decodeIfPresent([WordTimestamp].self, forKey: .words)
     }
 
     public var durationSeconds: Double { max(0, endSeconds - startSeconds) }
@@ -406,12 +414,19 @@ public struct ProjectSettings: Codable, Equatable {
 public struct MacOSSettings: Codable, Equatable {
     public var workspacePreset: String = "edit"
     public var workspace: WorkspaceState = WorkspaceState.default()
+    /// AI effects registered on the document (reframe / sticker
+    /// follow / clone / Morph Cut, S7). S10: the S0 project now
+    /// carries them so saving a .catcut file no longer drops them —
+    /// before this they lived only on the in-memory TimelineDocument.
+    /// Nil means no AI effects; old projects decode to nil.
+    public var aiEffects: AIEffects? = nil
     public init() {}
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         workspacePreset = c.decodeOrDefault(String.self, forKey: .workspacePreset, default: "edit")
         workspace = c.decodeOrDefault(WorkspaceState.self, forKey: .workspace, default: WorkspaceState.default())
+        aiEffects = try c.decodeIfPresent(AIEffects.self, forKey: .aiEffects)
     }
 }
 
