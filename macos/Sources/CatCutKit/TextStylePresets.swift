@@ -235,7 +235,85 @@ public enum TextStylePresets {
             shadowBlur: 3, shadowOffsetX: 1, shadowOffsetY: 1,
             backgroundBar: true, background: TextColor(r: 0.1, g: 0.1, b: 0.1, a: 0.55),
             backgroundPadding: 12, positionY: 0.78),
+        // S10: four more title styles, built only by combining the
+        // existing parameters (font size, fill, stroke, shadow,
+        // background bar, tracking, position) — no copied fonts or designs.
+        TextStyle(
+            id: "title-card", name: "Title Card",
+            fontName: "Helvetica-Bold", fontSize: 88, bold: true,
+            fill: .white, strokeWidth: 2, stroke: .black,
+            shadowBlur: 6, shadowOffsetX: 0, shadowOffsetY: 3,
+            positionY: 0.5, tracking: 6),
+        TextStyle(
+            id: "top-banner", name: "Top Banner",
+            fontName: "Helvetica-Bold", fontSize: 40, bold: true,
+            fill: .white,
+            backgroundBar: true, background: TextColor(r: 0.05, g: 0.1, b: 0.25, a: 0.9),
+            backgroundPadding: 12, positionY: 0.08),
+        TextStyle(
+            id: "quote-italic", name: "Quote Italic",
+            fontName: "Helvetica", fontSize: 40, italic: true,
+            fill: .warmWhite, strokeWidth: 1, stroke: .black,
+            shadowBlur: 4, shadowOffsetX: 1, shadowOffsetY: 1,
+            positionY: 0.5, tracking: 1),
+        TextStyle(
+            id: "caption-bold", name: "Caption Bold",
+            fontName: "Helvetica-Bold", fontSize: 32, bold: true,
+            fill: .yellow, strokeWidth: 2, stroke: .black,
+            shadowBlur: 2, shadowOffsetX: 1, shadowOffsetY: 1,
+            positionY: 0.92),
     ]
+
+    /// A title template: one text style plus the role it is meant for
+    /// and a suggested on-screen duration. The style values stay in
+    /// `all`; this only groups the styles for the title picker, so the
+    /// ten original styles and the four S10 additions are all reachable
+    /// as named title templates.
+    public struct TitleTemplate: Equatable {
+        public var style: TextStyle
+        public var role: String
+        public var suggestedDurationSeconds: Double
+
+        public init(style: TextStyle, role: String, suggestedDurationSeconds: Double) {
+            self.style = style
+            self.role = role
+            self.suggestedDurationSeconds = max(0.5, suggestedDurationSeconds)
+        }
+    }
+
+    /// Role + suggested duration per style id (S10 title templates).
+    private static let templateRoles: [String: (role: String, duration: Double)] = [
+        "headline-pop": ("Title", 4), "clean-lower-third": ("Lower third", 5),
+        "bold-outline": ("Title", 4), "soft-shadow": ("Caption", 5),
+        "news-bar": ("Banner", 5), "karaoke-pop": ("Karaoke", 6),
+        "cinema-title": ("Title", 5), "neon-night": ("Title", 4),
+        "minimal-caption": ("Caption", 5), "warm-highlight": ("Lower third", 5),
+        "title-card": ("Title", 5), "top-banner": ("Banner", 5),
+        "quote-italic": ("Title", 6), "caption-bold": ("Caption", 4),
+    ]
+
+    /// Every text style as a named title template, in catalogue order.
+    public static var titleTemplates: [TitleTemplate] {
+        all.map { style in
+            let entry = templateRoles[style.id] ?? ("Title", 5)
+            return TitleTemplate(style: style, role: entry.role, suggestedDurationSeconds: entry.duration)
+        }
+    }
+
+    /// The title templates for one role ("Title", "Lower third",
+    /// "Caption", "Banner", "Karaoke"), in catalogue order.
+    public static func templates(forRole role: String) -> [TitleTemplate] {
+        titleTemplates.filter { $0.role == role }
+    }
+
+    /// Roles of `titleTemplates`, in first-appearance order.
+    public static var templateRolesList: [String] {
+        var seen: [String] = []
+        for template in titleTemplates where !seen.contains(template.role) {
+            seen.append(template.role)
+        }
+        return seen
+    }
 
     /// The default style for new text: clean lower third.
     public static var defaultStyle: TextStyle { all[1] }
