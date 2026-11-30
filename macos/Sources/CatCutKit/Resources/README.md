@@ -29,7 +29,7 @@ against the Swift lists.
 
 Original synthesised audio, made for CatCut — no samples, no
 recordings, no third-party material. **CC0, free to use.** 48 kHz,
-16-bit stereo. See `Audio/README.md` for the list. The manifest is
+16-bit stereo. See `Audio/ABOUT-AUDIO.md` for the list. The manifest is
 `BundledAudio.files` in `ColorGrade.swift`; the S10 tests check every
 file parses as a valid WAV with real (non-silent) content.
 
