@@ -1229,6 +1229,9 @@ public struct ContentView: View {
                 Button("Export…") { showExport = true }
             }
             ToolbarItem(placement: .primaryAction) {
+                ShortcutsButton()
+            }
+            ToolbarItem(placement: .primaryAction) {
                 Menu("Workspace") {
                     ForEach(WorkspacePreset.allCases, id: \.self) { preset in
                         Button(preset.displayName) { docking.applyPreset(preset) }
