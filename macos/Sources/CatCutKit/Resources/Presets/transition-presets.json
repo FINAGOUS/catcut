@@ -1,0 +1,61 @@
+{
+  "kind": "CatCut transition presets",
+  "presets": [
+    {
+      "kind": "dissolve",
+      "displayName": "Dissolve",
+      "category": "Dissolve",
+      "blurb": "Straight crossfade: one clip melts into the next.",
+      "defaultDurationSeconds": 0.5
+    },
+    {
+      "kind": "fade",
+      "displayName": "Fade",
+      "category": "Fade",
+      "blurb": "Dip through black at the join.",
+      "defaultDurationSeconds": 0.5
+    },
+    {
+      "kind": "fadeToBlack",
+      "displayName": "Fade to Black",
+      "category": "Fade",
+      "blurb": "Full dip to black, then back up.",
+      "defaultDurationSeconds": 0.7
+    },
+    {
+      "kind": "fadeToWhite",
+      "displayName": "Fade to White",
+      "category": "Fade",
+      "blurb": "Full dip to white, then back up.",
+      "defaultDurationSeconds": 0.7
+    },
+    {
+      "kind": "wipeLeft",
+      "displayName": "Wipe Left",
+      "category": "Wipe",
+      "blurb": "Incoming clip wipes in from the left.",
+      "defaultDurationSeconds": 0.4
+    },
+    {
+      "kind": "wipeRight",
+      "displayName": "Wipe Right",
+      "category": "Wipe",
+      "blurb": "Incoming clip wipes in from the right.",
+      "defaultDurationSeconds": 0.4
+    },
+    {
+      "kind": "slide",
+      "displayName": "Slide",
+      "category": "Motion",
+      "blurb": "Incoming clip slides in over the outgoing clip.",
+      "defaultDurationSeconds": 0.4
+    },
+    {
+      "kind": "circleOpen",
+      "displayName": "Circle Open",
+      "category": "Shape",
+      "blurb": "Incoming clip opens from a centre circle growing to full frame.",
+      "defaultDurationSeconds": 0.6
+    }
+  ]
+}
