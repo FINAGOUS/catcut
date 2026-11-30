@@ -119,7 +119,8 @@ public final class RecordingViewModel: ObservableObject {
     }
 
     private func importIntoLibrary(_ result: RecordingResult) async {
-        guard let library = docking?.mediaLibrary else { return }
+        guard let docking else { return }
+        let library = docking.mediaLibrary
         await library.importFile(url: result.outputURL)
         // importFile appends the item before it returns, so it is in the
         // store's items by the time this await resumes.
