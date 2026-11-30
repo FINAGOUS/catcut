@@ -2,6 +2,7 @@ import AVFoundation
 import CoreMedia
 import CoreVideo
 import Foundation
+import ImageIO
 import VideoToolbox
 
 // MARK: - Decode path (reported honestly; never claim hardware when the
@@ -119,6 +120,14 @@ public final class VideoDecoder {
     public func frame(at seconds: Double) async throws -> DecodedFrame {
         let asset = AVAsset(url: url)
         guard let videoTrack = try await asset.loadTracks(withMediaType: .video).first else {
+            // No video track: a still image decodes via ImageIO instead.
+            if let still = await Self.stillImagePixelBuffer(url: url) {
+                return DecodedFrame(
+                    pixelBuffer: still,
+                    presentationTime: seconds,
+                    pathUsed: .softwareAVFoundation,
+                    fallbackReason: "Still image decoded via ImageIO.")
+            }
             throw ImportFailure.noStreams
         }
         let formatDescriptions = try? await videoTrack.load(.formatDescriptions)
@@ -149,6 +158,41 @@ public final class VideoDecoder {
                 pathUsed: .softwareAVFoundation,
                 fallbackReason: "No format description available for VideoToolbox; used AVAssetReader software decode.")
         }
+    }
+
+    // MARK: Still images
+
+    /// Decodes a still image file (png/jpg/heic) into a pixel buffer so
+    /// image clips render in preview and export like any other clip.
+    static func stillImagePixelBuffer(url: URL) async -> CVPixelBuffer? {
+        await Task.detached {
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+            return pixelBuffer(from: cgImage)
+        }.value
+    }
+
+    static func pixelBuffer(from image: CGImage) -> CVPixelBuffer? {
+        let width = image.width
+        let height = image.height
+        var buffer: CVPixelBuffer?
+        let attrs: [String: Any] = [
+            kCVPixelBufferCGImageCompatibilityKey as String: true,
+            kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
+        ]
+        guard CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA, attrs as CFDictionary, &buffer) == kCVReturnSuccess,
+              let pixelBuffer = buffer else { return nil }
+        CVPixelBufferLockBaseAddress(pixelBuffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
+        guard let context = CGContext(
+            data: CVPixelBufferGetBaseAddress(pixelBuffer),
+            width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer),
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        ) else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return pixelBuffer
     }
 
     // MARK: Sample reading
@@ -281,6 +325,20 @@ public enum ThumbnailGenerator {
             generator.maximumSize = CGSize(width: maxDimension, height: maxDimension)
             let time = CMTime(seconds: seconds, preferredTimescale: 600)
             return try? generator.copyCGImage(at: time, actualTime: nil)
+        }.value
+    }
+
+    /// Thumbnail for a still image file (ImageIO; AVAssetImageGenerator
+    /// cannot read files with no video track).
+    public static func stillImageThumbnail(url: URL, maxDimension: Int = 256) async -> CGImage? {
+        await Task.detached {
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxDimension,
+            ]
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
         }.value
     }
 }
