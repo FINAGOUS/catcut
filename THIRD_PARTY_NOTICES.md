@@ -60,3 +60,8 @@ Windows 程序通过独立进程调用未修改的 `ffmpeg.exe` 和 `ffprobe.exe
 原版图标、界面参考图和柔光背景来自原项目。柔光背景的生成来源记录于 [SOURCE.json](Resources/Onboarding/SOURCE.json)。
 
 `docs/windows/` 为本项目 Windows 版本的实际界面截图，使用随附柔光背景或程序生成的合成测试图，不含用户真实桌面、录屏、备忘录或项目内容。原版 macOS 截图保留于 `docs/images/`，README 的功能展示使用 Windows 截图。
+
+## 开源模型
+
+- **Real-ESRGAN**（BSD 3-Clause，版权所有 © 2021 Xintao Wang）：开源图像超分辨率模型。CatCut 捆绑的是该模型 x4 的 CoreML 转换版（`RealESRGAN_x4.mlpackage`），用于 AI 超清导出。上游：https://github.com/xinntao/Real-ESRGAN ；CoreML 转换：https://huggingface.co/mlboydaisuke/Real-ESRGAN-x4-CoreML 。许可证全文见模型目录内的 `LICENSE` 文件。
+- **Demucs**（MIT）：开源音源分离模型（Meta AI Research）。CatCut 捆绑的是 HTDemucs 的 CoreML 转换版（`HTDemucs_SourceSeparation_F32.mlpackage`），用于 AI 人声分离。上游：https://github.com/adefossez/demucs ；CoreML 转换：https://huggingface.co/mlboydaisuke/HTDemucs-CoreML 。许可证全文见模型目录内的 `LICENSE` 文件。
