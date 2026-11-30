@@ -19,7 +19,13 @@ let package = Package(
         ),
         .target(
             name: "CatCutKit",
-            path: "Sources/CatCutKit"
+            path: "Sources/CatCutKit",
+            resources: [
+                // S10 bundled content: baked .cube LUTs, demo clips.
+                // SwiftPM emits CatCutKit_CatCutKit.bundle next to the
+                // binary; the workflow copies it into CatCut.app.
+                .process("Resources")
+            ]
         ),
         .testTarget(
             name: "CatCutTests",
