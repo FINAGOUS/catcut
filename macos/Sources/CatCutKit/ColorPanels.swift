@@ -642,9 +642,8 @@ public struct ColorPanelView: View {
         guard let timeline = docking.timeline,
               let clip = timeline.selectedClip ?? timeline.document.mainStoryline.first,
               let mediaId = clip.mediaId,
-              let library = docking.mediaLibrary,
-              let item = library.items.first(where: { $0.id == mediaId }) else { return nil }
-        return library.originalURL(for: item)
+              let item = docking.mediaLibrary.items.first(where: { $0.id == mediaId }) else { return nil }
+        return docking.mediaLibrary.originalURL(for: item)
     }
 
     private var selectedClipForColour: S2Clip? {
