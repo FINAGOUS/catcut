@@ -328,11 +328,36 @@ public final class DockingManager: NSObject, ObservableObject, NSWindowDelegate 
         }
     }
 
+    /// Minimum size of a floating panel window. A floated panel must
+    /// always render as a normal window: without an explicit content
+    /// size the hosted SwiftUI view can collapse the window to a
+    /// narrow pill (S10 screenshot: the mixer floated as a vertical
+    /// strip with the traffic lights stacked over the Preview).
+    public static let floatingMinSize = CGSize(width: 320, height: 300)
+
+    /// Sanitizes a restored/saved floating frame: never smaller than
+    /// the minimum, never zero-sized, never fully off-screen.
+    static func sanitizedFloatingFrame(_ frame: CGRect) -> CGRect {
+        var rect = frame
+        rect.size.width = max(rect.size.width, floatingMinSize.width)
+        rect.size.height = max(rect.size.height, floatingMinSize.height)
+        if let screen = NSScreen.main {
+            let visible = screen.visibleFrame
+            if !visible.intersects(rect) {
+                rect.origin = CGPoint(
+                    x: visible.midX - rect.width / 2,
+                    y: visible.midY - rect.height / 2)
+            }
+        }
+        return rect
+    }
+
     private func openFloatingWindow(for panel: PanelID) {
         if floatingWindows[panel] != nil { return }
         guard let frame = state.panels[panel]?.frame.cgRect else { return }
+        let rect = Self.sanitizedFloatingFrame(frame)
         let window = NSWindow(
-            contentRect: frame,
+            contentRect: rect,
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
@@ -340,8 +365,18 @@ public final class DockingManager: NSObject, ObservableObject, NSWindowDelegate 
         window.title = panel.title
         window.isReleasedWhenClosed = false
         window.delegate = self
-        let host = NSHostingController(rootView: panelView(for: panel).environmentObject(self))
+        window.contentMinSize = Self.floatingMinSize
+        // Pin the hosted view to a usable minimum size so the window
+        // can never collapse to a pill around its content.
+        let host = NSHostingController(rootView:
+            panelView(for: panel)
+                .frame(minWidth: Self.floatingMinSize.width, minHeight: Self.floatingMinSize.height)
+                .environmentObject(self))
         window.contentViewController = host
+        // Set the content size explicitly AFTER installing the hosting
+        // controller: the hosting view's fitting size must not shrink
+        // the window below the frame we opened it with.
+        window.setContentSize(rect.size)
         floatingWindows[panel] = window
         window.makeKeyAndOrderFront(nil)
     }
