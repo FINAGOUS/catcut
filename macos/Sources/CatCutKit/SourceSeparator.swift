@@ -341,7 +341,10 @@ public enum DemucsSeparator {
     public static let expectedWeightSHA256 =
         "508b3a0e3f9fd69db1e252ee120d5fc5cff742cad4a3bea9ccab42248f80efb3"
     public static let weightFileName = "weight.bin"
-    public static let weightPartNames = ["weight.bin.part0", "weight.bin.part1"]
+    public static let weightPartNames = [
+        "weight.bin.part0", "weight.bin.part1", "weight.bin.part2",
+        "weight.bin.part3", "weight.bin.part4", "weight.bin.part5",
+    ]
     public static let weightByteCount = 104_599_040
     /// Model card: `cpuOnly` is the verified configuration — moving
     /// to another compute unit can silently change the numerics or
@@ -369,7 +372,7 @@ public enum DemucsSeparator {
 
     /// Returns a directory holding a complete, verified `.mlpackage`.
     /// Prefers the bundled package when its `weight.bin` is already
-    /// whole; otherwise reassembles the two shipped halves into
+    /// whole; otherwise reassembles the six shipped parts into
     /// Application Support and verifies the SHA-256 before returning.
     /// Throws `.modelNotAvailable` when nothing is bundled, and
     /// `.packageCorrupt` when the parts do not reassemble to the
@@ -433,7 +436,7 @@ public enum DemucsSeparator {
         return support
     }
 
-    /// Concatenates the two shipped halves into `destination`.
+    /// Concatenates the six shipped parts into `destination`.
     static func reassembleWeight(partsFrom dir: URL, to destination: URL) throws {
         FileManager.default.createFile(atPath: destination.path, contents: nil)
         guard let handle = try? FileHandle(forWritingTo: destination) else {
