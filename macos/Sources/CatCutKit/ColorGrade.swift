@@ -944,11 +944,188 @@ public enum BundledLUTs {
     }
 
     /// Bundled demo clips (resource names without extension) under
-    /// Resources/DemoMedia. Generated test clips, not stock footage.
+    /// Resources/SampleMedia. Generated test clips, not stock footage.
     public static let demoMediaFiles = ["demo-color-bars", "demo-test-pattern"]
 
     public static func demoMediaURL(named name: String) -> URL? {
-        bundle.url(forResource: name, withExtension: "mp4", subdirectory: "DemoMedia")
+        bundle.url(forResource: name, withExtension: "mp4", subdirectory: "SampleMedia")
+    }
+
+    /// Clips rendered at BUILD TIME by the workflow (4K ProRes, drawn
+    /// with CoreGraphics and encoded with AVFoundation) — never
+    /// committed to git, so they exist in the installed app only, not
+    /// in `swift test`. The workflow's install self-test verifies them
+    /// inside the installed .app; XCTest must not require them.
+    public static let generatedSampleMediaFiles = [
+        "demo-4k-color-bars", "demo-4k-gradient-motion", "demo-4k-countdown", "demo-4k-noise",
+    ]
+
+    public static func generatedSampleMediaURL(named name: String) -> URL? {
+        bundle.url(forResource: name, withExtension: "mov", subdirectory: "SampleMedia")
+    }
+}
+
+// MARK: - Bundled audio library (S10)
+//
+// The .wav files under Resources/Audio are 100% synthesised original
+// CatCut content (CC0): chord pads, drum loops, SFX and ambient beds.
+// The manifest lists every file with its kind and duration; the S10
+// tests check each file parses as a valid 48 kHz stereo WAV with real
+// (non-silent) content.
+
+public enum BundledAudio {
+    /// One bundled .wav file.
+    public struct BundledAudioFile: Equatable {
+        /// Resource name without extension (e.g. "pad-cmaj7").
+        public var resourceName: String
+        /// "pad", "loop", "sfx" or "bed".
+        public var kind: String
+        public var blurb: String
+        /// Expected duration in seconds (checked against the WAV header).
+        public var durationSeconds: Double
+
+        public init(resourceName: String, kind: String, blurb: String, durationSeconds: Double) {
+            self.resourceName = resourceName
+            self.kind = kind
+            self.blurb = blurb
+            self.durationSeconds = durationSeconds
+        }
+    }
+
+    public static let files: [BundledAudioFile] = [
+        BundledAudioFile(resourceName: "pad-cmaj7", kind: "pad",
+                         blurb: "Cmaj7 chord pad, 8 s.", durationSeconds: 8),
+        BundledAudioFile(resourceName: "pad-am7", kind: "pad",
+                         blurb: "Am7 chord pad, 8 s.", durationSeconds: 8),
+        BundledAudioFile(resourceName: "pad-fmaj7", kind: "pad",
+                         blurb: "Fmaj7 chord pad, 8 s.", durationSeconds: 8),
+        BundledAudioFile(resourceName: "pad-g7", kind: "pad",
+                         blurb: "G7 chord pad, 8 s.", durationSeconds: 8),
+        BundledAudioFile(resourceName: "loop-groove-a", kind: "loop",
+                         blurb: "Four-on-the-floor drum loop, 4 bars at 100 BPM.", durationSeconds: 9.6),
+        BundledAudioFile(resourceName: "loop-groove-b", kind: "loop",
+                         blurb: "Syncopated drum loop, 4 bars at 100 BPM.", durationSeconds: 9.6),
+        BundledAudioFile(resourceName: "sfx-whoosh", kind: "sfx",
+                         blurb: "Filtered noise sweep for transitions, 2 s.", durationSeconds: 2),
+        BundledAudioFile(resourceName: "sfx-riser", kind: "sfx",
+                         blurb: "200 to 1200 Hz riser for build-ups, 2 s.", durationSeconds: 2),
+        BundledAudioFile(resourceName: "sfx-impact", kind: "sfx",
+                         blurb: "60 Hz thump with noise burst, 1.5 s.", durationSeconds: 1.5),
+        BundledAudioFile(resourceName: "sfx-click", kind: "sfx",
+                         blurb: "UI click, 0.1 s.", durationSeconds: 0.1),
+        BundledAudioFile(resourceName: "sfx-pop", kind: "sfx",
+                         blurb: "Pop blip, 0.15 s.", durationSeconds: 0.15),
+        BundledAudioFile(resourceName: "sfx-chime", kind: "sfx",
+                         blurb: "880 + 1320 Hz chime, 2 s.", durationSeconds: 2),
+        BundledAudioFile(resourceName: "bed-dawn", kind: "bed",
+                         blurb: "Slow C-major ambient bed, 60 s.", durationSeconds: 60),
+        BundledAudioFile(resourceName: "bed-dusk", kind: "bed",
+                         blurb: "Slow A-minor ambient bed, 60 s.", durationSeconds: 60),
+    ]
+
+    public static var bundle: Bundle { Bundle.module }
+
+    public static func url(for file: BundledAudioFile) -> URL? {
+        bundle.url(forResource: file.resourceName, withExtension: "wav", subdirectory: "Audio")
+    }
+
+    /// Minimal WAV header read-out (RIFF / PCM / channels / rate / bits
+    /// / data bytes). Throws on anything that is not a plain PCM WAV.
+    public struct WAVInfo: Equatable {
+        public var sampleRate: Int
+        public var channels: Int
+        public var bitsPerSample: Int
+        public var dataBytes: Int
+        /// Duration from the data chunk (dataBytes / (rate * channels * bytesPerSample)).
+        public var durationSeconds: Double
+        /// Peak absolute sample value (0...1) over the data chunk.
+        public var peak: Double
+    }
+
+    public static func wavInfo(for file: BundledAudioFile) throws -> WAVInfo {
+        guard let url = url(for: file) else {
+            throw ColorError.invalidCube(reason: "bundled audio missing from bundle: \(file.resourceName).wav")
+        }
+        let data = try Data(contentsOf: url)
+        guard data.count >= 44,
+              data[0..<4] == Data("RIFF".utf8),
+              data[8..<12] == Data("WAVE".utf8)
+        else {
+            throw ColorError.invalidCube(reason: "\(file.resourceName).wav is not a RIFF/WAVE file")
+        }
+        func u16(_ offset: Int) -> Int {
+            Int(data[offset]) | (Int(data[offset + 1]) << 8)
+        }
+        func u32(_ offset: Int) -> Int {
+            Int(data[offset]) | (Int(data[offset + 1]) << 8)
+                | (Int(data[offset + 2]) << 16) | (Int(data[offset + 3]) << 24)
+        }
+        // Walk the chunks from offset 12: "fmt " first, then "data".
+        var offset = 12
+        var format: Int? = nil
+        var channels: Int? = nil
+        var sampleRate: Int? = nil
+        var bits: Int? = nil
+        var dataOffset: Int? = nil
+        var dataBytes: Int? = nil
+        while offset + 8 <= data.count {
+            let id = String(bytes: data[offset..<(offset + 4)], encoding: .ascii) ?? ""
+            let size = u32(offset + 4)
+            let body = offset + 8
+            guard body + size <= data.count else { break }
+            if id == "fmt " {
+                format = u16(body)
+                channels = u16(body + 2)
+                sampleRate = u32(body + 4)
+                bits = u16(body + 14)
+            } else if id == "data" {
+                dataOffset = body
+                dataBytes = size
+            }
+            offset = body + size
+            if offset % 2 == 1 { offset += 1 } // word-aligned chunks
+        }
+        guard format == 1, let ch = channels, let rate = sampleRate,
+              let bps = bits, let dOff = dataOffset, let dBytes = dataBytes
+        else {
+            throw ColorError.invalidCube(reason: "\(file.resourceName).wav has no PCM fmt/data chunk")
+        }
+        let bytesPerSample = max(1, bps / 8)
+        let duration = Double(dBytes) / Double(max(1, rate * ch * bytesPerSample))
+        var peak = 0.0
+        if bps == 16 {
+            for i in stride(from: dOff, to: min(data.count, dOff + dBytes - 1), by: 2) {
+                let v = Int(Int16(bitPattern: UInt16(data[i]) | (UInt16(data[i + 1]) << 8)))
+                peak = max(peak, abs(Double(v)) / 32768)
+            }
+        }
+        return WAVInfo(sampleRate: rate, channels: ch, bitsPerSample: bps,
+                       dataBytes: dBytes, durationSeconds: duration, peak: peak)
+    }
+}
+
+// MARK: - Bundled preset catalogues (S10)
+//
+// Resources/Presets/*.json are human/tool-readable catalogues of the
+// preset libraries, transcribed from the Swift sources. The S10 tests
+// cross-check every id/name/category/blurb and key numeric field
+// against the Swift lists, so a stale catalogue fails loudly.
+
+public enum BundledPresets {
+    /// JSON catalogue resource names (without extension) under Resources/Presets.
+    public static let files = ["filter-presets", "transition-presets", "title-templates"]
+
+    public static var bundle: Bundle { Bundle.module }
+
+    public static func url(forResource name: String) -> URL? {
+        bundle.url(forResource: name, withExtension: "json", subdirectory: "Presets")
+    }
+
+    public static func jsonData(forResource name: String) throws -> Data {
+        guard let url = url(forResource: name) else {
+            throw ColorError.invalidCube(reason: "bundled preset catalogue missing: \(name).json")
+        }
+        return try Data(contentsOf: url)
     }
 }
 
