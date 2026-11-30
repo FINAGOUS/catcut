@@ -1,26 +1,42 @@
 import CoreGraphics
 import CoreText
 import Foundation
+import Speech
 
-// MARK: - Subtitles (S4)
+// MARK: - Subtitles (S4; auto-subtitle + karaoke completed in S10)
 //
 // SRT / VTT / ASS sidecar round-trips, sidecar-vs-burn-in switch, dual
 // subtitles (primary + second language), word-level timestamps for
-// text-based cutting, and the auto-subtitle HOOK — which honestly
-// errors (no transcriber model is bundled; same parity as the v2 demo).
-// Burn-in draws onto rendered frames with CoreGraphics.
+// text-based cutting, and auto-subtitles via Apple's on-device Speech
+// framework (`SpeechTranscriber.swift`) — the S4–S9 hook that honestly
+// errored is now a real transcriber; the honest error survives only
+// for the paths that genuinely cannot run (no permission, unsupported
+// language, recognition failure). Burn-in draws onto rendered frames
+// with CoreGraphics, including per-word karaoke highlighting when a
+// cue carries word timestamps.
 
 public enum SubtitleError: Error, LocalizedError, Equatable {
     case parseFailed(String)
     case emptyTrack
     case transcriberNotInstalled
+    case speechAuthorizationDenied
+    case speechRecognizerUnavailable(language: String)
+    case speechRecognitionFailed(detail: String)
 
     public var errorDescription: String? {
         switch self {
         case .parseFailed(let m): return "Subtitle parse failed: \(m)."
         case .emptyTrack: return "Subtitle track has no cues."
         case .transcriberNotInstalled:
-            return "Auto-subtitle is not available: no transcription model is installed in this build. (Whisper.cpp vendored model — Chinese small or larger — is a later item; the hook is here and reports this instead of faking a transcript.)"
+            // Retained for compatibility: nothing throws this anymore
+            // — auto-subtitle now runs on the Speech framework (S10).
+            return "Auto-subtitle is not available: no transcription model is installed in this build."
+        case .speechAuthorizationDenied:
+            return "Auto-subtitle needs speech-recognition permission: it was denied or restricted. Allow it in System Settings → Privacy & Security → Speech Recognition, then try again."
+        case .speechRecognizerUnavailable(let language):
+            return "Auto-subtitle is not available: no speech recognizer is installed for “\(language)” on this Mac."
+        case .speechRecognitionFailed(let detail):
+            return "Auto-subtitle failed: \(detail)"
         }
     }
 }
@@ -345,14 +361,21 @@ public enum SubtitleBurnIn {
                 primaryBaseline = CGFloat(height) * 0.10
                 secondaryBaseline = CGFloat(height) * 0.055
             }
-            let lines: [(String, CGFloat, CGFloat)] = cue.secondary.map {
-                [($0, secondaryBaseline, secondarySize),
-                 (cue.primary, primaryBaseline, primarySize)]
-            } ?? [(cue.primary, primaryBaseline, primarySize)]
-            for (text, baseline, fontSize) in lines {
-                drawLine(
-                    text, style: style, fontSize: fontSize, baseline: baseline,
-                    frameWidth: CGFloat(width), scale: scale, in: context)
+            let lines: [(text: String, baseline: CGFloat, fontSize: CGFloat, words: [WordTimestamp]?)] =
+                cue.secondary.map {
+                    [($0, secondaryBaseline, secondarySize, nil),
+                     (cue.primary, primaryBaseline, primarySize, cue.words)]
+                } ?? [(cue.primary, primaryBaseline, primarySize, cue.words)]
+            for line in lines {
+                if let style, style.karaoke, let words = line.words, !words.isEmpty {
+                    drawKaraokeLine(
+                        words: words, at: time, style: style, fontSize: line.fontSize,
+                        baseline: line.baseline, frameWidth: CGFloat(width), scale: scale, in: context)
+                } else {
+                    drawLine(
+                        line.text, style: style, fontSize: line.fontSize, baseline: line.baseline,
+                        frameWidth: CGFloat(width), scale: scale, in: context)
+                }
             }
         }
         return context.makeImage()
@@ -361,10 +384,11 @@ public enum SubtitleBurnIn {
     /// Draws one line honouring `style`: font + bold/italic traits,
     /// fill, stroke, shadow, background bar, tracking, alignment.
     /// `style == nil` draws the legacy look (Helvetica-Bold, white,
-    /// always-on black bar). Karaoke is NOT rendered per-word here:
-    /// a `SubtitleCue` carries no word timestamps, so a karaoke cue
-    /// draws in its plain fill colour; the karaoke highlight only
-    /// survives as the style's SecondaryColour in the ASS sidecar.
+    /// always-on black bar). Karaoke is NOT rendered here: a cue whose
+    /// style has `karaoke == true` and which carries word timestamps
+    /// is drawn by `drawKaraokeLine` instead; a karaoke cue without
+    /// word timestamps falls back to this plain-fill draw (the caller
+    /// only routes cues with words to the karaoke path).
     private static func drawLine(
         _ text: String, style: TextStyle?, fontSize: CGFloat, baseline: CGFloat,
         frameWidth: CGFloat, scale: CGFloat, in context: CGContext
@@ -424,6 +448,117 @@ public enum SubtitleBurnIn {
         }
         context.textPosition = CGPoint(x: x, y: baseline)
         CTLineDraw(line, context)
+        context.restoreGState()
+    }
+
+    /// Draws a karaoke line word by word: words fully sung by `time`
+    /// render in the style's highlight colour, unsung words in the
+    /// fill colour, and the word being sung is split — its sung
+    /// fraction in highlight, the rest in fill. Words come from the
+    /// cue's `words` (real timestamps from transcription, or
+    /// hand-entered). Two passes keep the shadow honest: pass 1 draws
+    /// every word in fill (with the style's shadow), pass 2 draws only
+    /// the sung parts in highlight with the shadow cleared, so no
+    /// shadow is ever painted twice.
+    private static func drawKaraokeLine(
+        words: [WordTimestamp], at time: Double, style: TextStyle,
+        fontSize: CGFloat, baseline: CGFloat,
+        frameWidth: CGFloat, scale: CGFloat, in context: CGContext
+    ) {
+        let font = styledFont(style: style, size: fontSize)
+        func attributes(fill: TextColor) -> [NSAttributedString.Key: Any] {
+            var attrs: [NSAttributedString.Key: Any] = [
+                NSAttributedString.Key(kCTFontAttributeName as String): font,
+                NSAttributedString.Key(kCTForegroundColorAttributeName as String): cgColor(fill),
+            ]
+            if style.tracking != 0 {
+                attrs[.kern] = CGFloat(style.tracking) * scale
+            }
+            if style.strokeWidth > 0 {
+                attrs[NSAttributedString.Key(kCTStrokeWidthAttributeName as String)] =
+                    -CGFloat(style.strokeWidth) / fontSize * 100
+                attrs[NSAttributedString.Key(kCTStrokeColorAttributeName as String)] = cgColor(style.stroke)
+            }
+            return attrs
+        }
+        // Measure each word (plus its trailing space) with
+        // typographic bounds, so the space counts towards the
+        // advance; the total sets the alignment origin and the bar.
+        let fillAttrs = attributes(fill: style.fill)
+        var layouts: [(text: String, width: CGFloat)] = []
+        var totalWidth: CGFloat = 0
+        for (index, word) in words.enumerated() {
+            let text = word.word + (index < words.count - 1 ? " " : "")
+            let line = CTLineCreateWithAttributedString(
+                NSAttributedString(string: text, attributes: fillAttrs))
+            let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+            layouts.append((text: text, width: width))
+            totalWidth += width
+        }
+        guard totalWidth > 0 else { return }
+        let x: CGFloat
+        switch style.alignment {
+        case .left: x = 20
+        case .right: x = frameWidth - totalWidth - 20
+        case .center: x = (frameWidth - totalWidth) / 2
+        }
+        let lineHeight = CTFontGetAscent(font) + CTFontGetDescent(font) + CTFontGetLeading(font)
+        context.saveGState()
+        if style.shadowBlur > 0 || style.shadowOffsetX != 0 || style.shadowOffsetY != 0 {
+            context.setShadow(
+                offset: CGSize(
+                    width: CGFloat(style.shadowOffsetX) * scale,
+                    height: -CGFloat(style.shadowOffsetY) * scale),
+                blur: CGFloat(style.shadowBlur) * scale,
+                color: cgColor(style.shadow))
+        }
+        if style.backgroundBar {
+            let pad = CGFloat(style.backgroundPadding) * scale
+            let barRect = CGRect(
+                x: x - pad,
+                y: baseline - CTFontGetDescent(font) - pad,
+                width: totalWidth + pad * 2,
+                height: lineHeight + pad * 2)
+            context.setFillColor(cgColor(style.background))
+            context.fill(barRect)
+        }
+        // Pass 1: every word in fill.
+        var cursor = x
+        for layout in layouts {
+            let line = CTLineCreateWithAttributedString(
+                NSAttributedString(string: layout.text, attributes: fillAttrs))
+            context.textPosition = CGPoint(x: cursor, y: baseline)
+            CTLineDraw(line, context)
+            cursor += layout.width
+        }
+        // Pass 2: sung parts in highlight, shadow cleared.
+        context.setShadow(offset: .zero, blur: 0, color: nil)
+        let highlightAttrs = attributes(fill: style.karaokeHighlight)
+        cursor = x
+        for (index, layout) in layouts.enumerated() {
+            let word = words[index]
+            if time >= word.endSeconds {
+                let line = CTLineCreateWithAttributedString(
+                    NSAttributedString(string: layout.text, attributes: highlightAttrs))
+                context.textPosition = CGPoint(x: cursor, y: baseline)
+                CTLineDraw(line, context)
+            } else if time > word.startSeconds, word.endSeconds > word.startSeconds {
+                let fraction = CGFloat((time - word.startSeconds) / (word.endSeconds - word.startSeconds))
+                let clipWidth = layout.width * min(1, max(0, fraction))
+                if clipWidth > 0 {
+                    context.saveGState()
+                    context.clip(to: CGRect(
+                        x: cursor, y: baseline - CTFontGetDescent(font),
+                        width: clipWidth, height: lineHeight))
+                    let line = CTLineCreateWithAttributedString(
+                        NSAttributedString(string: layout.text, attributes: highlightAttrs))
+                    context.textPosition = CGPoint(x: cursor, y: baseline)
+                    CTLineDraw(line, context)
+                    context.restoreGState()
+                }
+            }
+            cursor += layout.width
+        }
         context.restoreGState()
     }
 
@@ -508,17 +643,43 @@ public extension TimelineDocument {
     }
 }
 
-// MARK: - Auto-subtitle hook (honest error, v2 parity)
+// MARK: - Auto-subtitle (S10: Speech framework, on-device first)
 
-/// Auto-subtitle hook only: no transcriber model is bundled in this
-/// build, so every call throws `transcriberNotInstalled` with a
-/// readable message instead of faking a transcript. The hook is where
-/// the vendored whisper.cpp model will plug in (S6).
+/// Auto-subtitle via Apple's Speech framework (see
+/// `SpeechTranscriber.swift`): on-device recognition when the Mac
+/// supports it for the locale, Apple's server route as fallback, and
+/// an honest error only when neither can run. The returned cues carry
+/// their word timestamps, so karaoke burn-in and text-based cutting
+/// get real word timings.
 public enum AutoSubtitleService {
-    public static var isAvailable: Bool { false }
+    /// True when a recognizer exists for Mandarin and speech
+    /// recognition is not denied/restricted on this Mac.
+    public static var isAvailable: Bool {
+        let locale = Locale(identifier: "zh-CN")
+        guard SFSpeechRecognizer.supportedLocales().contains(where: { $0.identifier == locale.identifier }),
+              SFSpeechRecognizer(locale: locale) != nil else { return false }
+        switch SFSpeechRecognizer.authorizationStatus() {
+        case .authorized, .notDetermined: return true
+        case .denied, .restricted: return false
+        @unknown default: return false
+        }
+    }
 
-    public static func transcribe(audioURL: URL) async throws -> [SubtitleCue] {
-        throw SubtitleError.transcriberNotInstalled
+    /// Transcribes `audioURL` (any AVFoundation-readable audio or
+    /// video file) into subtitle cues in `locale`. `recognizer` is
+    /// injectable so tests can use a deterministic stub with no
+    /// microphone, authorization prompt, or network.
+    public static func transcribe(
+        audioURL: URL,
+        locale: Locale = Locale(identifier: "zh-CN"),
+        recognizer: SpeechRecognizing = SystemSpeechRecognizer()
+    ) async throws -> [SubtitleCue] {
+        guard FileManager.default.fileExists(atPath: audioURL.path) else {
+            throw SubtitleError.speechRecognitionFailed(
+                detail: "audio file not found: \(audioURL.lastPathComponent)")
+        }
+        let segments = try await recognizer.recognize(url: audioURL, locale: locale)
+        return SpeechCueBuilder.cues(from: segments)
     }
 }
 
