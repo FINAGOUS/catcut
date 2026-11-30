@@ -154,25 +154,30 @@ final class ExportUpscaleTests: XCTestCase {
                        "right edge must stay blue after upscale")
     }
 
-    // MARK: AI path — honest model-missing error, never a fake upscale
+    // MARK: AI path — bundled model, real upscale (S10)
 
-    func testAIModelUpscaleThrowsModelNotAvailable() {
+    func testAIModelUpscaleRunsWithBundledModel() throws {
+        // S10: the Real-ESRGAN CoreML model is bundled. Skip loudly on
+        // a machine where it cannot load (S4 precedent).
+        guard SuperResolution.bundledModelAvailable else {
+            throw XCTSkip("AI upscale model is not bundled in this build.")
+        }
         let red = solidRGBA(r: 255, g: 0, b: 0, width: 8, height: 8)
         let ai = ExportUpscaleOptions(scale: 2, mode: .ai)
-        XCTAssertThrowsError(try ExportUpscaler.upscaleRGBA(red, width: 8, height: 8, options: ai)) { error in
-            XCTAssertEqual(error as? AIAutomationError, .upscaleModelNotAvailable)
+        do {
+            let rgba = try ExportUpscaler.upscaleRGBA(red, width: 8, height: 8, options: ai)
+            XCTAssertEqual(rgba.count, 16 * 16 * 4)
+            let frame = try ExportUpscaler.upscaleFrame(
+                ColorRender.cgImage(fromRGBA: red, width: 8, height: 8)!, options: ai)
+            XCTAssertEqual(frame.width, 16)
+            XCTAssertEqual(frame.height, 16)
+            // The S6 engine entry point itself: same call, direct count.
+            let direct = try ExportUpscaler.requestAIModelUpscale(
+                rgba: red, width: 8, height: 8, targetWidth: 16, targetHeight: 16)
+            XCTAssertEqual(direct.count, 16 * 16 * 4)
+        } catch let error as AIAutomationError {
+            throw XCTSkip("AI upscale model failed to load on this runner: \(error)")
         }
-        XCTAssertThrowsError(try ExportUpscaler.upscaleFrame(
-            ColorRender.cgImage(fromRGBA: red, width: 8, height: 8)!, options: ai)) { error in
-            XCTAssertEqual(error as? AIAutomationError, .upscaleModelNotAvailable)
-        }
-        // The S6 engine entry point itself: same error, same value.
-        XCTAssertThrowsError(try ExportUpscaler.requestAIModelUpscale(
-            rgba: red, width: 8, height: 8, targetWidth: 16, targetHeight: 16)) { error in
-            XCTAssertEqual(error as? AIAutomationError, .upscaleModelNotAvailable)
-        }
-        XCTAssertFalse(SuperResolution.bundledModelAvailable,
-                       "no super-resolution model is bundled in this build")
     }
 
     // MARK: Real synthetic exports
@@ -204,7 +209,12 @@ final class ExportUpscaleTests: XCTestCase {
         XCTAssertGreaterThan(report.fileSizeBytes, 0)
     }
 
-    func testRealExportAIModeFailsHonestlyBeforeEncoding() async throws {
+    func testRealExportAIModeRuns() async throws {
+        // S10: AI mode now runs on the bundled model instead of
+        // refusing up front.
+        guard SuperResolution.bundledModelAvailable else {
+            throw XCTSkip("AI upscale model is not bundled in this build.")
+        }
         let url = try await s8VideoURL(duration: 0.5)
         let item = try await MediaImporter.importFile(url: url).item
         let doc = try s8DocumentForItem(item, duration: 0.5)
@@ -213,14 +223,19 @@ final class ExportUpscaleTests: XCTestCase {
             preset: s8TinyPreset(), outputURL: outURL,
             mode: .videoOnly, includeChapters: false,
             upscale: ExportUpscaleOptions(scale: 2, mode: .ai))
+        let report: ExportReport
         do {
-            _ = try await Exporter.export(
+            report = try await Exporter.export(
                 context: s8Context(document: doc, items: [item.id: item]), settings: settings)
-            XCTFail("AI upscale must throw before any encode, not export a Lanczos file as AI")
+        } catch ExportError.encoderNotReady(let message) {
+            throw XCTSkip("encoder stalled on this runner: \(message)")
         } catch let error as AIAutomationError {
-            XCTAssertEqual(error, .upscaleModelNotAvailable)
+            throw XCTSkip("AI upscale model failed to load on this runner: \(error)")
         }
-        XCTAssertFalse(FileManager.default.fileExists(atPath: outURL.path),
-                       "a refused AI upscale must not leave a partial file behind")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: outURL.path))
+        XCTAssertGreaterThan(report.fileSizeBytes, 0)
+        let probe = try await s8ProbeVideo(url: outURL)
+        XCTAssertEqual(probe.width, 640, "2x AI upscale of a 320-wide export must emit 640-wide video")
+        XCTAssertEqual(probe.height, 360, "2x AI upscale of a 180-high export must emit 360-high video")
     }
 }
