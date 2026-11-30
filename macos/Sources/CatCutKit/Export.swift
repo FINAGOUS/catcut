@@ -634,8 +634,8 @@ public struct ExportFrameEnhancementOptionsView: View {
                 }
                 .pickerStyle(.segmented)
                 if model.upscaleMode == .ai {
-                    Text("AI upscale needs a CoreML model that is not bundled in this build — export will refuse this setting instead of faking an AI result.")
-                        .font(.caption).foregroundStyle(.red)
+                    Text("AI upscale uses the bundled super-resolution model (4×, runs on device).")
+                        .font(.caption).foregroundStyle(.secondary)
                 } else {
                     Text("Lanczos resampling: high-quality, not AI super-resolution.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -1429,9 +1429,11 @@ public enum Exporter {
         progress: @escaping (Double) -> Void = { _ in }
     ) async throws -> ExportReport {
         try settings.validate()
-        // S8 §1.7-6: refuse an AI upscale up front, before any encoder
-        // session or output file exists — never substitute Lanczos.
-        if settings.upscale?.mode == .ai {
+        // S10: AI upscale runs on the bundled super-resolution model.
+        // Refuse up front (before any encoder session or output file
+        // exists) only when the model is not bundled — never
+        // substitute Lanczos for an AI request.
+        if settings.upscale?.mode == .ai && !SuperResolution.bundledModelAvailable {
             throw AIAutomationError.upscaleModelNotAvailable
         }
         let document = context.document
