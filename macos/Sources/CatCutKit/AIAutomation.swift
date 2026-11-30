@@ -16,12 +16,13 @@
 //   `.lost`, never invented. Single portrait subject only.
 // - Frame interpolation: block-motion-compensated blend. It is NOT
 //   optical flow and NOT Adobe quality; the panel says so.
-// - Upscaling: high-quality Lanczos-3 resampling only. NO super-resolution
-//   model is bundled, so any request for AI upscaling throws
-//   `.upscaleModelNotAvailable` with an honest message instead of faking
-//   it (M4 P3g rule). The quality metric is edge-transition width, NOT
-//   PSNR (M4 P3g finding: PSNR penalises the hallucinated detail that
-//   makes super-resolution look better).
+// - Upscaling: high-quality Lanczos-3 resampling, plus real AI
+//   super-resolution (Real-ESRGAN x4 Core ML, bundled in S10 — see
+//   SuperResolution.swift). An AI request with no model bundled
+//   throws `.upscaleModelNotAvailable` with an honest message instead
+//   of faking it (M4 P3g rule). The quality metric is edge-transition
+//   width, NOT PSNR (M4 P3g finding: PSNR penalises the hallucinated
+//   detail that makes super-resolution look better).
 // - Morph Cut: interpolated frames between the two sides of a jump cut.
 //   Quality below Adobe; preview stays a hard cut, effect visible on
 //   export only.
@@ -638,21 +639,26 @@ public enum FrameInterpolator {
     }
 }
 
-// MARK: - 6. Video upscaling (Lanczos only; no AI model bundled)
+// MARK: - 6. Video upscaling (Lanczos + real AI model, S10)
 
 public enum SuperResolution {
-    /// No CoreML super-resolution model is bundled in this build.
-    public static let bundledModelAvailable = false
+    /// True when the Real-ESRGAN Core ML model is bundled in this
+    /// build (`CoreMLSuperResolution.isModelBundled`). S6–S9 this was
+    /// always false; S10 bundles the model (see SuperResolution.swift).
+    public static var bundledModelAvailable: Bool { CoreMLSuperResolution.isModelBundled }
     public static let target1080p = (width: 1920, height: 1080)
     public static let target4K = (width: 3840, height: 2160)
 
-    /// AI upscaling. Always throws `.upscaleModelNotAvailable` until a
-    /// freely usable CoreML super-resolution model is bundled and its
-    /// licence verified — never fakes an upscale.
+    /// AI upscaling with the bundled Real-ESRGAN x4 Core ML model
+    /// (tiled 4×, then resampled to the target when the target is
+    /// not 4×). Throws `.upscaleModelNotAvailable` only when no model
+    /// is bundled — never fakes an upscale.
     public static func upscaleWithModel(
         rgba: [UInt8], width: Int, height: Int, targetWidth: Int, targetHeight: Int
     ) throws -> [UInt8] {
-        throw AIAutomationError.upscaleModelNotAvailable
+        try CoreMLSuperResolution.upscale(
+            rgba: rgba, width: width, height: height,
+            targetWidth: targetWidth, targetHeight: targetHeight)
     }
 
     /// Lanczos-3 separable resample (upscale only). Honest label: this
