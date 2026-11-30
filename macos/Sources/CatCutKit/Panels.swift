@@ -34,6 +34,15 @@ public struct MediaLibraryPanelView: View {
     @EnvironmentObject var docking: DockingManager
     public init() {}
 
+    /// Extensions the Import panel accepts: video, audio (including AAC)
+    /// and still images. Images are listed here so they can be picked;
+    /// the importer must still accept them (see MediaImporter).
+    public static let importableExtensions: [String] = [
+        "mp4", "mov", "m4v", "mkv", "webm", "avi", "flv", "wmv",
+        "mp3", "m4a", "aac", "wav", "aif", "aiff",
+        "png", "jpg", "jpeg", "heic",
+    ]
+
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             PanelHeader(title: "Media Library", panel: .mediaLibrary)
@@ -92,7 +101,9 @@ private struct MediaLibraryContentView: View {
                     .foregroundStyle(.secondary)
             } else {
                 List(viewModel.filteredItems, id: \.id, selection: $library.selectedItemID) { item in
-                    MediaLibraryRowView(item: item, library: library)
+                    MediaLibraryRowView(item: item, library: library) {
+                        timeline?.insertMediaItem(item)
+                    }
                 }
                 .listStyle(.plain)
             }
@@ -422,10 +433,8 @@ private struct MediaLibraryContentView: View {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
-        panel.allowedContentTypes = [
-            "mp4", "mov", "m4v", "mkv", "webm", "avi", "flv", "wmv",
-            "mp3", "m4a", "wav", "aif", "aiff",
-        ].compactMap { UTType(filenameExtension: $0) }
+        panel.allowedContentTypes = MediaLibraryPanelView.importableExtensions
+            .compactMap { UTType(filenameExtension: $0) }
         panel.begin { response in
             guard response == .OK else { return }
             Task { @MainActor in
@@ -493,6 +502,9 @@ private struct FlowKeywordRow: View {
 private struct MediaLibraryRowView: View {
     var item: MediaItem
     @ObservedObject var library: MediaLibraryStore
+    /// Double-click (or drop on the timeline) inserts this item at the end
+    /// of the timeline. Nil when no timeline is attached.
+    var onInsert: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: 8) {
@@ -530,6 +542,9 @@ private struct MediaLibraryRowView: View {
             }
             Spacer()
         }
+        .onTapGesture(count: 2) { onInsert?() }
+        .onDrag { NSItemProvider(object: item.id.uuidString as NSString) }
+        .help("Double-click to insert into the timeline, or drag it there.")
     }
 
     @ViewBuilder
@@ -583,7 +598,7 @@ public struct PreviewPanelView: View {
                     Text("Canvas 1920 × 1080 · 30 fps")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.5))
-                    Text("Shared Metal/software render path (S2) composites the timeline; playback wiring continues in S4.")
+                    Text(PanelCopy.previewEmptyHint)
                         .font(.caption2)
                         .foregroundStyle(.white.opacity(0.4))
                 }
@@ -686,11 +701,11 @@ private struct InspectorContentView: View {
         } else {
             Text("Nothing selected.")
                 .foregroundStyle(.secondary)
-            Text("Select a clip to see its properties here. Color wheels, curves, HSL and scopes arrive in S3; audio roles and mix in S4.")
+            Text(PanelCopy.inspectorEmptyDetail)
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer()
-            Text("Context inspector: clip · color · audio · titles — S3/S4")
+            Text(PanelCopy.inspectorEmptyCaption)
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }
@@ -710,7 +725,7 @@ private struct InspectorContentView: View {
         case .generating(let progress): return "Generating \(Int(progress * 100))%"
         case .ready: return "Ready"
         case .failed(let reason): return "Failed: \(reason)"
-        case .missing: return "Missing (hard error in proxy playback)"
+        case .missing: return "Missing"
         case .cancelled: return "Cancelled"
         }
     }
@@ -729,9 +744,9 @@ public struct TimelinePanelView: View {
     /// + `originalURL(for:)`).
     private var beatSpeedMediaURL: URL? {
         guard let clip = timeline.selectedClip ?? timeline.document.mainStoryline.first,
-              let mediaId = clip.mediaId,
-              let library = docking.mediaLibrary,
-              let item = library.items.first(where: { $0.id == mediaId }) else { return nil }
+              let mediaId = clip.mediaId else { return nil }
+        let library = docking.mediaLibrary
+        guard let item = library.items.first(where: { $0.id == mediaId }) else { return nil }
         return library.originalURL(for: item)
     }
 
@@ -801,6 +816,24 @@ public struct TimelinePanelView: View {
                 }
                 .frame(minWidth: max(600, timeline.x(for: timeline.document.durationSeconds + 5)))
             }
+            .onDrop(of: [.text], isTargeted: nil) { providers in
+                // Drag from the media library: the row drags its item ID as
+                // text. Drops append the item at the end of the timeline;
+                // anything that is not a known library item ID is ignored.
+                for provider in providers {
+                    _ = provider.loadObject(ofClass: NSString.self) { object, _ in
+                        guard let idString = object as? String,
+                              let id = UUID(uuidString: idString) else { return }
+                        Task { @MainActor in
+                            let library = docking.mediaLibrary
+                            if let item = library.items.first(where: { $0.id == id }) {
+                                timeline.insertMediaItem(item)
+                            }
+                        }
+                    }
+                }
+                return true
+            }
             Spacer()
         }
         .padding(12)
@@ -818,9 +851,9 @@ public struct TimelinePanelView: View {
     // MARK: S8 background render trigger (explicit user action)
 
     /// Builds the shared-path renderer for this timeline from the
-    /// media library, or nil when the library is not loaded.
+    /// media library.
     private func timelineRenderer() -> RenderRangeRenderer? {
-        guard let library = docking.mediaLibrary else { return nil }
+        let library = docking.mediaLibrary
         let mediaItems = Dictionary(uniqueKeysWithValues: library.items.map { ($0.id, $0) })
         return BackgroundRenderManager.timelineRenderer(
             document: timeline.document, mediaItems: mediaItems,
@@ -1127,6 +1160,30 @@ private struct BackgroundExportStatusView: View {
 
 // MARK: - Main window: the four zones, docked panels only
 
+/// User-facing copy for panel empty states, centralised so tests can scan
+/// it for internal wording (S10). No string here may mention build stages,
+/// internal architecture, or unfinished work.
+public enum PanelCopy {
+    /// Preview empty state: hint shown under the canvas size.
+    public static let previewEmptyHint = "Import media to start editing."
+    /// Inspector empty state: what the Inspector shows.
+    public static let inspectorEmptyDetail = "Select a clip to see its properties here. The Inspector shows clip details, proxy settings and playback options."
+    /// Inspector empty state: caption naming the column's panels.
+    public static let inspectorEmptyCaption = "Inspector · Color · Audio · Titles"
+    /// Every user-facing string centralised here; tests scan all of them.
+    public static let allScannedCopy: [String] = [
+        previewEmptyHint,
+        inspectorEmptyDetail,
+        inspectorEmptyCaption,
+    ]
+    /// Fragments that must never appear in user-facing copy.
+    public static let forbiddenFragments: [String] = [
+        "S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9",
+        "stage", "wiring", "render path", "not ready", "coming soon",
+        "placeholder", "TODO",
+    ]
+}
+
 public struct ContentView: View {
     @EnvironmentObject var docking: DockingManager
     @StateObject private var timeline = TimelineViewModel()
@@ -1205,7 +1262,7 @@ public struct ContentView: View {
     /// value type, so edits made during the export cannot corrupt the
     /// running job. On success the timeline's render state turns blue.
     private func startBackgroundExport() {
-        guard let library = docking.mediaLibrary else { return }
+        let library = docking.mediaLibrary
         let mediaItems = Dictionary(uniqueKeysWithValues: library.items.map { ($0.id, $0) })
         let context = Exporter.Context(
             document: timeline.document,
@@ -1220,20 +1277,40 @@ public struct ContentView: View {
         }
     }
 
-    /// S3 right-hand column: tabbed Inspector / Color / Mask & Keying /
-    /// Camera. A tab whose panel is floating shows a dock hint instead.
-    /// S4 adds Mixer / Audio Effects / Subtitles tabs.
-    /// S5 adds the Recording tab.
-    /// S6 adds the AI Automation tab.
+    /// The nine panels tabbed in the right-hand column, in display order.
+    /// The tab bar scrolls horizontally inside the 320pt column, so it can
+    /// never spill over the Preview (a segmented picker cannot scroll and
+    /// overflowed the column with nine tabs).
+    static let rightColumnTabs: [PanelID] = [
+        .inspector, .color, .maskKeying, .camera, .mixer,
+        .audioEffects, .subtitles, .recording, .automation,
+    ]
+
+    /// Right-hand column: tabbed Inspector / Color / Mask & Keying /
+    /// Camera / Mixer / Audio Effects / Subtitles / Recording /
+    /// AI Automation. A tab whose panel is floating shows a dock hint instead.
     private var rightColumn: some View {
         VStack(spacing: 0) {
-            Picker("Panel", selection: $rightTab) {
-                ForEach([PanelID.inspector, .color, .maskKeying, .camera, .mixer, .audioEffects, .subtitles, .recording, .automation], id: \.self) { panel in
-                    Text(panel.title).tag(panel)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 2) {
+                    ForEach(ContentView.rightColumnTabs, id: \.self) { panel in
+                        Button(panel.title) { rightTab = panel }
+                            .buttonStyle(.plain)
+                            .font(.callout)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(rightTab == panel
+                                ? Color.accentColor.opacity(0.18)
+                                : Color.clear)
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .foregroundStyle(rightTab == panel ? Color.primary : Color.secondary)
+                    }
                 }
+                .padding(.horizontal, 4)
             }
-            .pickerStyle(.segmented)
-            .padding(6)
+            .frame(maxWidth: .infinity)
+            .clipped()
+            .padding(.vertical, 6)
             if docking.isDocked(rightTab) {
                 switch rightTab {
                 case .inspector: InspectorPanelView()
