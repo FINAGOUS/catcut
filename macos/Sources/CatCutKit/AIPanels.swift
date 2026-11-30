@@ -67,7 +67,7 @@ public final class AIAutomationViewModel: ObservableObject {
 
     private func selectedItem(for clip: S2Clip) -> MediaItem? {
         guard let id = clip.activeMediaId else { return nil }
-        return docking?.mediaLibrary?.items.first { $0.id == id }
+        return docking?.mediaLibrary.items.first { $0.id == id }
     }
 
     private func requireClip() -> (clip: S2Clip, item: MediaItem)? {
@@ -303,7 +303,7 @@ public final class AIAutomationViewModel: ObservableObject {
             .map { ScriptLine(text: $0) }
         do {
             let assembly = try ScriptToVideo.assemble(lines: lines)
-            let known = Set(docking?.mediaLibrary?.items.map { $0.id } ?? [])
+            let known = Set(docking?.mediaLibrary.items.map { $0.id } ?? [])
             let built = try ScriptToVideo.buildDocument(assembly: assembly, knownMediaIds: known)
             let base = timeline.document.durationSeconds
             for var clip in built.mainStoryline {
@@ -374,9 +374,7 @@ public final class AIAutomationViewModel: ObservableObject {
                     anchorTimeSeconds: connected.anchorTimeSeconds,
                     offsetSeconds: connected.offsetSeconds))
             }
-            if let library = docking?.mediaLibrary {
-                library.items.append(contentsOf: ScriptToVideoTTS.mediaItems(for: result.narrations))
-            }
+            docking?.mediaLibrary.items.append(contentsOf: ScriptToVideoTTS.mediaItems(for: result.narrations))
             status = "Script-to-video + TTS: \(result.narrations.count) narration clip(s), \(String(format: "%.1f", result.totalDurationSeconds)) s, appended at \(String(format: "%.1f", base)) s. Narration audio is real system-voice synthesis, on the narration role."
         } catch {
             status = error.localizedDescription
