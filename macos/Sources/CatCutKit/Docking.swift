@@ -206,9 +206,9 @@ public final class DockingManager: NSObject, ObservableObject, NSWindowDelegate 
 
     /// The S1 media library store. Owned here (not via .environmentObject)
     /// because floating panels are hosted with only the DockingManager in
-    /// their environment; set by the app on launch. Panels show a placeholder
-    /// while it is nil.
-    public var mediaLibrary: MediaLibraryStore? = nil
+    /// their environment. It always exists — created in init — so panels
+    /// never see a nil library.
+    public var mediaLibrary: MediaLibraryStore
 
     /// The timeline view model, for panels that insert into the timeline
     /// (S5 recording). Set by ContentView on appear; mirrors mediaLibrary.
@@ -226,6 +226,7 @@ public final class DockingManager: NSObject, ObservableObject, NSWindowDelegate 
 
     public init(userDefaults: UserDefaults = .standard) {
         self.userDefaults = userDefaults
+        self.mediaLibrary = MediaLibraryStore()
         if let data = userDefaults.data(forKey: Self.userDefaultsKey),
            let saved = try? JSONDecoder().decode(WorkspaceState.self, from: data) {
             self.state = saved
