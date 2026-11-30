@@ -196,6 +196,233 @@ jobs:
         timeout-minutes: 10
         run: swift test --package-path macos --filter 'S10ContentTests' 2>&1 | tee -a macos-test.log
 
+      # S10 build-time demo media: 4K ProRes clips rendered with
+      # AVFoundation (CoreGraphics-drawn frames, VideoToolbox ProRes
+      # 422 LT encode). They are NOT in git (far too big for the
+      # Contents API and for a sane clone) — they are generated here,
+      # dropped into the resource bundle, and shipped inside the .app.
+      # Retries x3: the runner's encoder occasionally stalls (S4/S9
+      # precedent). S9's whole job took 16.7 min, so generation +
+      # a ~2 GB DMG upload still fit the 60 min job timeout.
+      - name: Generate 4K ProRes demo media (S10)
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          cat > /tmp/GenerateDemoMedia.swift <<'SWIFT'
+          import AVFoundation
+          import CoreGraphics
+          import AppKit
+          import Foundation
+
+          // Usage: swift GenerateDemoMedia.swift <SampleMedia output dir>
+          // Renders 4 demo clips, 4K 30fps, ProRes 422 LT, video-only.
+          // All frames are drawn with CoreGraphics from scratch; no
+          // stock footage, no third-party material.
+          guard CommandLine.arguments.count == 2 else {
+              fputs("usage: GenerateDemoMedia.swift <outdir>\n", stderr)
+              exit(2)
+          }
+          let outDir = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+          let W = 3840, H = 2160, FPS = 30
+
+          func fail(_ msg: String) -> Never {
+              fputs("GenerateDemoMedia: \(msg)\n", stderr)
+              exit(1)
+          }
+
+          func hsvToRGB(h: CGFloat, s: CGFloat, v: CGFloat) -> [CGFloat] {
+              let c = v * s
+              let hp = (h.truncatingRemainder(dividingBy: 1)) * 6
+              let x = c * (1 - abs(hp.truncatingRemainder(dividingBy: 2) - 1))
+              let m = v - c
+              let (r, g, b): (CGFloat, CGFloat, CGFloat)
+              switch hp {
+              case 0..<1: (r, g, b) = (c, x, 0)
+              case 1..<2: (r, g, b) = (x, c, 0)
+              case 2..<3: (r, g, b) = (0, c, x)
+              case 3..<4: (r, g, b) = (0, x, c)
+              case 4..<5: (r, g, b) = (x, 0, c)
+              default: (r, g, b) = (c, 0, x)
+              }
+              return [r + m, g + m, b + m, 1]
+          }
+
+          func makeWriter(url: URL) -> (AVAssetWriter, AVAssetWriterInput, AVAssetWriterInputPixelBufferAdaptor) {
+              do {
+                  let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+                  let settings: [String: Any] = [
+                      AVVideoCodecKey: AVVideoCodecType.proRes422LT,
+                      AVVideoWidthKey: W,
+                      AVVideoHeightKey: H,
+                  ]
+                  let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+                  input.expectsMediaDataInRealTime = false
+                  let attrs: [String: Any] = [
+                      kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                      kCVPixelBufferWidthKey as String: W,
+                      kCVPixelBufferHeightKey as String: H,
+                  ]
+                  let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: attrs)
+                  guard writer.canAdd(input) else { fail("cannot add video input") }
+                  writer.add(input)
+                  return (writer, input, adaptor)
+              } catch {
+                  fail("AVAssetWriter: \(error)")
+              }
+          }
+
+          func renderClip(name: String, seconds: Int, draw: (CGContext, Int, Int) -> Void) {
+              let url = outDir.appendingPathComponent(name + ".mov")
+              try? FileManager.default.removeItem(at: url)
+              let (writer, input, adaptor) = makeWriter(url: url)
+              guard writer.startWriting() else { fail("\(name): startWriting failed: \(String(describing: writer.error))") }
+              writer.startSession(atSourceTime: .zero)
+              let frames = seconds * FPS
+              for i in 0..<frames {
+                  var waited = 0
+                  while !input.isReadyForMoreMediaData {
+                      Thread.sleep(forTimeInterval: 0.01)
+                      waited += 1
+                      if waited > 6000 { fail("\(name): writer stalled at frame \(i)") }
+                  }
+                  guard let pool = adaptor.pixelBufferPool else { fail("\(name): no pixel buffer pool") }
+                  var pb: CVPixelBuffer?
+                  guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pb) == kCVReturnSuccess, let pixelBuffer = pb else {
+                      fail("\(name): pixel buffer allocation failed at frame \(i)")
+                  }
+                  CVPixelBufferLockBaseAddress(pixelBuffer, [])
+                  guard let ctx = CGContext(data: CVPixelBufferGetBaseAddress(pixelBuffer), width: W, height: H,
+                                            bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer),
+                                            space: CGColorSpaceCreateDeviceRGB(),
+                                            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
+                      CVPixelBufferUnlockBaseAddress(pixelBuffer, [])
+                      fail("\(name): CGContext failed at frame \(i)")
+                  }
+                  draw(ctx, i, frames)
+                  CVPixelBufferUnlockBaseAddress(pixelBuffer, [])
+                  let time = CMTime(value: CMTimeValue(i), timescale: CMTimeScale(FPS))
+                  if !adaptor.append(pixelBuffer, withPresentationTime: time) {
+                      fail("\(name): append failed at frame \(i): \(String(describing: writer.error))")
+                  }
+              }
+              input.markAsFinished()
+              let sem = DispatchSemaphore(value: 0)
+              writer.finishWriting { sem.signal() }
+              if sem.wait(timeout: .now() + 300) == .timedOut { fail("\(name): finishWriting timed out") }
+              guard writer.status == .completed else {
+                  fail("\(name): finish failed: \(String(describing: writer.error))")
+              }
+              let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue ?? 0
+              print("\(name): \(size) bytes, \(seconds)s")
+          }
+
+          let barColors: [CGColor] = [
+              CGColor(red: 1, green: 1, blue: 1, alpha: 1),
+              CGColor(red: 1, green: 1, blue: 0, alpha: 1),
+              CGColor(red: 0, green: 1, blue: 1, alpha: 1),
+              CGColor(red: 0, green: 1, blue: 0, alpha: 1),
+              CGColor(red: 1, green: 0, blue: 1, alpha: 1),
+              CGColor(red: 1, green: 0, blue: 0, alpha: 1),
+              CGColor(red: 0, green: 0, blue: 1, alpha: 1),
+          ]
+
+          renderClip(name: "demo-4k-color-bars", seconds: 30) { ctx, i, total in
+              let bw = CGFloat(W) / CGFloat(barColors.count)
+              for (idx, color) in barColors.enumerated() {
+                  ctx.setFillColor(color)
+                  ctx.fill(CGRect(x: CGFloat(idx) * bw, y: 0, width: bw, height: CGFloat(H)))
+              }
+              let x = CGFloat(i) / CGFloat(max(1, total - 1)) * CGFloat(W)
+              ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+              ctx.fill(CGRect(x: x - 12, y: 0, width: 24, height: CGFloat(H)))
+          }
+
+          renderClip(name: "demo-4k-gradient-motion", seconds: 30) { ctx, i, _ in
+              let t = CGFloat(i) / CGFloat(FPS)
+              let hue1 = (0.55 + 0.02 * t).truncatingRemainder(dividingBy: 1)
+              let hue2 = (hue1 + 0.35).truncatingRemainder(dividingBy: 1)
+              let rgb = CGColorSpaceCreateDeviceRGB()
+              let c1 = CGColor(colorSpace: rgb, components: hsvToRGB(h: hue1, s: 0.8, v: 0.9))!
+              let c2 = CGColor(colorSpace: rgb, components: hsvToRGB(h: hue2, s: 0.8, v: 0.6))!
+              let grad = CGGradient(colorsSpace: rgb, colors: [c1, c2] as CFArray, locations: [0, 1])!
+              ctx.drawLinearGradient(grad, start: CGPoint(x: 0, y: 0), end: CGPoint(x: CGFloat(W), y: CGFloat(H)), options: [])
+              let cx = CGFloat(W) * (0.5 + 0.35 * sin(2 * Double.pi * Double(t) / 6))
+              let cy = CGFloat(H) * (0.5 + 0.3 * sin(4 * Double.pi * Double(t) / 6))
+              ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+              ctx.fillEllipse(in: CGRect(x: cx - 180, y: cy - 180, width: 360, height: 360))
+              ctx.setStrokeColor(CGColor(gray: 0, alpha: 1))
+              ctx.setLineWidth(6)
+              ctx.strokeEllipse(in: CGRect(x: cx - 260, y: cy - 260, width: 520, height: 520))
+          }
+
+          renderClip(name: "demo-4k-countdown", seconds: 15) { ctx, i, _ in
+              ctx.setFillColor(CGColor(gray: 0.1, alpha: 1))
+              ctx.fill(CGRect(x: 0, y: 0, width: CGFloat(W), height: CGFloat(H)))
+              // 6..1, one numeral every 2.5 s (75 frames); holds on 1.
+              let slot = max(1, 6 - i / 75)
+              let cx = CGFloat(W) / 2, cy = CGFloat(H) / 2, r: CGFloat = 620
+              ctx.setStrokeColor(CGColor(gray: 1, alpha: 1))
+              ctx.setLineWidth(10)
+              ctx.strokeEllipse(in: CGRect(x: cx - r, y: cy - r, width: 2 * r, height: 2 * r))
+              let frac = CGFloat(i % 75) / 75
+              let angle = frac * 2 * CGFloat.pi - CGFloat.pi / 2
+              ctx.beginPath()
+              ctx.move(to: CGPoint(x: cx, y: cy))
+              ctx.addLine(to: CGPoint(x: cx + r * cos(angle), y: cy + r * sin(angle)))
+              ctx.strokePath()
+              ctx.saveGState()
+              ctx.translateBy(x: 0, y: CGFloat(H))
+              ctx.scaleBy(x: 1, y: -1)
+              let text = "\(slot)" as NSString
+              let font = NSFont.boldSystemFont(ofSize: 700)
+              let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
+              let size = text.size(withAttributes: attrs)
+              text.draw(at: CGPoint(x: (CGFloat(W) - size.width) / 2, y: (CGFloat(H) - size.height) / 2), withAttributes: attrs)
+              ctx.restoreGState()
+          }
+
+          // Animated grain: 8 pre-generated grey noise tiles, cycled at 10 Hz.
+          var noiseTiles: [CGImage] = []
+          do {
+              let nw = 1920, nh = 1080
+              for _ in 0..<8 {
+                  var bytes = [UInt8](repeating: 0, count: nw * nh)
+                  for k in bytes.indices { bytes[k] = UInt8.random(in: 0...255) }
+                  let provider = CGDataProvider(data: Data(bytes) as CFData)!
+                  let img = CGImage(width: nw, height: nh, bitsPerComponent: 8, bitsPerPixel: 8,
+                                    bytesPerRow: nw, space: CGColorSpaceCreateDeviceGray(),
+                                    bitmapInfo: CGBitmapInfo(rawValue: 0), provider: provider,
+                                    decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+                  noiseTiles.append(img)
+              }
+          }
+          renderClip(name: "demo-4k-noise", seconds: 15) { ctx, i, _ in
+              ctx.setFillColor(CGColor(gray: 0.5, alpha: 1))
+              ctx.fill(CGRect(x: 0, y: 0, width: CGFloat(W), height: CGFloat(H)))
+              let tile = noiseTiles[(i / 3) % noiseTiles.count]
+              ctx.setAlpha(0.55)
+              ctx.draw(tile, in: CGRect(x: 0, y: 0, width: CGFloat(W), height: CGFloat(H)))
+              ctx.setAlpha(1)
+          }
+
+          print("GenerateDemoMedia: all clips done")
+          SWIFT
+          BUNDLE=$(echo macos/.build/release/*.bundle)
+          test -d "$BUNDLE"
+          mkdir -p "$BUNDLE/SampleMedia"
+          for attempt in 1 2 3; do
+            if swift /tmp/GenerateDemoMedia.swift "$BUNDLE/SampleMedia"; then
+              echo "Demo media generated on attempt $attempt"
+              break
+            fi
+            echo "Demo media generation attempt $attempt failed"
+            rm -f "$BUNDLE/SampleMedia/demo-4k-"*.mov
+            if [ "$attempt" = "3" ]; then exit 1; fi
+            sleep 10
+          done
+          ls -lh "$BUNDLE/SampleMedia/"
+          du -sh "$BUNDLE/SampleMedia"
+
       - name: Assemble .app bundle
         run: |
           set -euo pipefail
@@ -273,6 +500,7 @@ jobs:
           mkdir -p "$MOUNT"
           hdiutil attach CatCut-0.11.0-macos-arm64.dmg -mountpoint "$MOUNT" -readonly -noautoopen -nobrowse
           ls -la "$MOUNT/CatCut.app/Contents/MacOS/"
+          du -sh "$MOUNT/CatCut.app"
           OUT=$("$MOUNT/CatCut.app/Contents/MacOS/CatCut" --smoke-test)
           echo "$OUT"
           echo "$OUT" | grep -q "CatCut macOS smoke OK"
@@ -309,6 +537,14 @@ jobs:
           test "$(find /Applications/CatCut.app/Contents/Resources -type f -name '*.cube' | wc -l | tr -d ' ')" = "26"
           test -n "$(find /Applications/CatCut.app/Contents/Resources -type f -name 'demo-*.mp4')"
           echo "INSTALLED BUNDLED CONTENT: 26 .cube + demo media present: OK"
+          # S10 build-time media: the 4K ProRes clips rendered by the
+          # workflow must be inside the installed app (they are the bulk
+          # of the ~2 GB target — report their sizes individually).
+          echo "--- installed 4K ProRes demo media ---"
+          ls -lh /Applications/CatCut.app/Contents/Resources/*/SampleMedia/demo-4k-*.mov
+          test "$(find /Applications/CatCut.app/Contents/Resources -type f -name 'demo-4k-*.mov' | wc -l | tr -d ' ')" = "4"
+          du -sh /Applications/CatCut.app/Contents/Resources/*/SampleMedia
+          echo "INSTALLED PRORES DEMO MEDIA: 4 clips present: OK"
           rm -rf /Applications/CatCut.app
           test ! -e /Applications/CatCut.app
           echo "INSTALL SELF-TEST: PASS (installed, launched from /Applications, removed, directory cleaned)"
