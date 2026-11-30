@@ -57,6 +57,83 @@ public enum TransitionKind: String, Codable, CaseIterable {
     }
 }
 
+// MARK: - Transition presets (S10)
+//
+// One selectable preset per transition kind the engine supports —
+// all eight kinds, no kind left unlisted, no invented engine feature.
+// A preset is a kind plus the defaults the timeline uses when the
+// user picks it from the list (default duration, category, blurb).
+// The blend math stays in `TransitionEvaluator`; this only exposes
+// the kinds as a picker list.
+
+public struct TransitionPreset: Codable, Equatable {
+    public var kind: TransitionKind
+    public var category: String
+    public var blurb: String
+    public var defaultDurationSeconds: Double
+
+    public init(kind: TransitionKind, category: String, blurb: String, defaultDurationSeconds: Double) {
+        self.kind = kind
+        self.category = category
+        self.blurb = blurb
+        self.defaultDurationSeconds = max(0.05, defaultDurationSeconds)
+    }
+
+    public var displayName: String { kind.displayName }
+}
+
+public enum TransitionPresets {
+    public static let all: [TransitionPreset] = [
+        TransitionPreset(kind: .dissolve, category: "Dissolve",
+                         blurb: "Straight crossfade: one clip melts into the next.",
+                         defaultDurationSeconds: 0.5),
+        TransitionPreset(kind: .fade, category: "Fade",
+                         blurb: "Dip through black at the join.",
+                         defaultDurationSeconds: 0.5),
+        TransitionPreset(kind: .fadeToBlack, category: "Fade",
+                         blurb: "Full dip to black, then back up.",
+                         defaultDurationSeconds: 0.7),
+        TransitionPreset(kind: .fadeToWhite, category: "Fade",
+                         blurb: "Full dip to white, then back up.",
+                         defaultDurationSeconds: 0.7),
+        TransitionPreset(kind: .wipeLeft, category: "Wipe",
+                         blurb: "Incoming clip wipes in from the left.",
+                         defaultDurationSeconds: 0.4),
+        TransitionPreset(kind: .wipeRight, category: "Wipe",
+                         blurb: "Incoming clip wipes in from the right.",
+                         defaultDurationSeconds: 0.4),
+        TransitionPreset(kind: .slide, category: "Motion",
+                         blurb: "Incoming clip slides in over the outgoing clip.",
+                         defaultDurationSeconds: 0.4),
+        TransitionPreset(kind: .circleOpen, category: "Shape",
+                         blurb: "Incoming clip opens from a centre circle growing to full frame.",
+                         defaultDurationSeconds: 0.6),
+    ]
+
+    public static func preset(for kind: TransitionKind) -> TransitionPreset? {
+        all.first { $0.kind == kind }
+    }
+
+    /// Categories of `all`, in first-appearance order.
+    public static var categories: [String] {
+        var seen: [String] = []
+        for preset in all where !seen.contains(preset.category) {
+            seen.append(preset.category)
+        }
+        return seen
+    }
+
+    /// The presets in one category, in catalogue order.
+    public static func presets(in category: String) -> [TransitionPreset] {
+        all.filter { $0.category == category }
+    }
+
+    /// Builds the timeline transition for a preset pick between two clips.
+    public static func makeTransition(_ preset: TransitionPreset, from fromClipId: UUID, to toClipId: UUID) -> TimelineTransition {
+        TimelineTransition(kind: preset.kind, durationSeconds: preset.defaultDurationSeconds, fromClipId: fromClipId, toClipId: toClipId)
+    }
+}
+
 /// A transition sitting on the join between two adjacent main-storyline
 /// clips. The window is the last `durationSeconds` of the outgoing clip
 /// (the join is the boundary; the incoming clip starts at the boundary).
