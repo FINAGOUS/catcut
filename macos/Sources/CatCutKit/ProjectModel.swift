@@ -496,6 +496,23 @@ public final class ProjectStore {
         try atomicWrite(data: data, to: url, keepBackup: true)
     }
 
+    /// Document-aware save: stores the live AI-effects state (upscale
+    /// mode, denoised segments, karaoke word timings) into the project
+    /// before encoding, so S7 plans survive a save/load round-trip.
+    public func save(_ project: CatCutProject, document: TimelineDocument, to url: URL) throws {
+        var project = project
+        project.storeAIEffects(from: document)
+        try save(project, to: url)
+    }
+
+    /// Document-aware load: restores the AI-effects state saved by
+    /// `save(_:document:to:)` into the live document.
+    public func load(from url: URL, into document: inout TimelineDocument) throws -> LoadedProject {
+        let loaded = try load(from: url)
+        loaded.project.restoreAIEffects(to: &document)
+        return loaded
+    }
+
     /// Autosave writes a sidecar `<name>.autosave.catcut` next to the project.
     /// It never touches the main file or its backup chain.
     public func autosave(_ project: CatCutProject, for url: URL) throws {
