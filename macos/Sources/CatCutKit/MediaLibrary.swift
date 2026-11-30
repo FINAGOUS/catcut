@@ -274,8 +274,16 @@ public final class MediaLibraryStore: ObservableObject {
         let thumbTask = BackgroundTask(kind: .thumbnail, mediaItemID: item.id, label: "Thumbnail: \(item.name)")
         backgroundTasks.append(thumbTask)
         Task {
-            if let cg = await ThumbnailGenerator.thumbnail(
-                url: URL(fileURLWithPath: item.path), at: 0, maxDimension: 256) {
+            let cg: CGImage?
+            if item.kind == .image {
+                // Stills have no video track; thumbnail via ImageIO.
+                cg = await ThumbnailGenerator.stillImageThumbnail(
+                    url: URL(fileURLWithPath: item.path), maxDimension: 256)
+            } else {
+                cg = await ThumbnailGenerator.thumbnail(
+                    url: URL(fileURLWithPath: item.path), at: 0, maxDimension: 256)
+            }
+            if let cg = cg {
                 self.thumbnails[item.id] = cg
                 Self.writeThumbnailJPEG(cg, to: Self.thumbnailCacheURL(for: item, cacheDir: self.cacheDirectory))
                 if let idx = self.items.firstIndex(where: { $0.id == item.id }) {
@@ -303,8 +311,8 @@ public final class MediaLibraryStore: ObservableObject {
             self.updateTask(waveTask.id, progress: 1, state: .done)
         }
 
-        // Proxy (default ON).
-        if proxySettings.enabled {
+        // Proxy (default ON). Stills need no proxy.
+        if proxySettings.enabled && item.kind != .image {
             let tier = ProxyTier(rawValue: proxySettings.tier) ?? .p720
             startProxyGeneration(for: item, tier: tier)
         }
