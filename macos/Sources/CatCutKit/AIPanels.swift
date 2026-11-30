@@ -42,8 +42,12 @@ public final class AIAutomationViewModel: ObservableObject {
     @Published public var isRunning = false
     @Published public var beatWarning: String? = nil
 
-    public let upscaleStatus =
-        "AI super-resolution model not available — no CoreML model is bundled in this build. Lanczos upscale is available at export instead; it sharpens nothing beyond resampling."
+    public let upscaleStatus: String = {
+        if SuperResolution.bundledModelAvailable {
+            return "AI super-resolution model bundled — 4× on-device upscale available at export."
+        }
+        return "AI super-resolution model not available — no CoreML model is bundled in this build. Lanczos upscale is available at export instead; it sharpens nothing beyond resampling."
+    }()
     public let morphNote = MorphCut.qualityNote
     public let interpolationNote =
         "Frame interpolation is block-motion-compensated blending, not optical flow and not Adobe quality. It runs at export; the preview is unchanged."
