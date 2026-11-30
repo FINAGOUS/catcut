@@ -1,0 +1,1187 @@
+{
+  "kind": "CatCut filter presets",
+  "presets": [
+    {
+      "id": "ember-warm",
+      "name": "Ember Warm",
+      "category": "Warm",
+      "blurb": "Warm amber lift for skin and late light.",
+      "grade": {
+        "whiteBalance": {
+          "temperature": 0.45,
+          "tint": -0.05
+        },
+        "hslZones": [
+          {
+            "hue": "orange",
+            "saturation": 1.15,
+            "lightness": 0.03
+          }
+        ],
+        "colorWheels": {
+          "shadows": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          },
+          "midtones": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          },
+          "highlights": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          }
+        },
+        "hslCurves": {
+          "hueVsSat": [
+            {
+              "x": 0,
+              "y": 1
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "hueVsLum": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 0
+            }
+          ]
+        },
+        "curves": {
+          "master": [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 1.0,
+              "y": 1.0
+            }
+          ],
+          "red": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "green": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "blue": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ]
+        },
+        "brightness": 0.03,
+        "contrast": 1.08,
+        "saturation": 1.15
+      }
+    },
+    {
+      "id": "glacier-cool",
+      "name": "Glacier Cool",
+      "category": "Cool",
+      "blurb": "Cold blue cast, lifted shadows, clean highlights.",
+      "grade": {
+        "whiteBalance": {
+          "temperature": -0.5,
+          "tint": 0.1
+        },
+        "hslZones": [
+          {
+            "hue": "blue",
+            "saturation": 1.2,
+            "lightness": 0.02
+          }
+        ],
+        "colorWheels": {
+          "shadows": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          },
+          "midtones": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          },
+          "highlights": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          }
+        },
+        "hslCurves": {
+          "hueVsSat": [
+            {
+              "x": 0,
+              "y": 1
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "hueVsLum": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 0
+            }
+          ]
+        },
+        "curves": {
+          "master": [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 1.0,
+              "y": 1.0
+            }
+          ],
+          "red": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "green": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "blue": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ]
+        },
+        "brightness": 0.02,
+        "contrast": 1.05,
+        "saturation": 1.05
+      }
+    },
+    {
+      "id": "noir-mono",
+      "name": "Noir Mono",
+      "category": "Black & White",
+      "blurb": "Hard monochrome: no colour, crushed contrast curve.",
+      "grade": {
+        "whiteBalance": {
+          "temperature": 0.0,
+          "tint": 0.0
+        },
+        "hslZones": [],
+        "colorWheels": {
+          "shadows": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          },
+          "midtones": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          },
+          "highlights": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          }
+        },
+        "hslCurves": {
+          "hueVsSat": [
+            {
+              "x": 0,
+              "y": 1
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "hueVsLum": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 0
+            }
+          ]
+        },
+        "curves": {
+          "master": [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.5,
+              "y": 0.45
+            },
+            {
+              "x": 1.0,
+              "y": 1.0
+            }
+          ],
+          "red": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "green": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "blue": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ]
+        },
+        "brightness": -0.02,
+        "contrast": 1.25,
+        "saturation": 0.0
+      }
+    },
+    {
+      "id": "verdant-pop",
+      "name": "Verdant Pop",
+      "category": "Nature",
+      "blurb": "Greens and yellows pushed hard; everything else stays.",
+      "grade": {
+        "whiteBalance": {
+          "temperature": -0.1,
+          "tint": 0.0
+        },
+        "hslZones": [
+          {
+            "hue": "green",
+            "saturation": 1.4,
+            "lightness": 0.02
+          },
+          {
+            "hue": "yellow",
+            "saturation": 1.3,
+            "lightness": 0.0
+          }
+        ],
+        "colorWheels": {
+          "shadows": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          },
+          "midtones": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          },
+          "highlights": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          }
+        },
+        "hslCurves": {
+          "hueVsSat": [
+            {
+              "x": 0,
+              "y": 1
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "hueVsLum": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 0
+            }
+          ]
+        },
+        "curves": {
+          "master": [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 1.0,
+              "y": 1.0
+            }
+          ],
+          "red": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "green": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "blue": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ]
+        },
+        "brightness": 0.01,
+        "contrast": 1.06,
+        "saturation": 1.2
+      }
+    },
+    {
+      "id": "golden-hour",
+      "name": "Golden Hour",
+      "category": "Warm",
+      "blurb": "Low-sun gold: warm highlights, gentle lift.",
+      "grade": {
+        "whiteBalance": {
+          "temperature": 0.6,
+          "tint": -0.1
+        },
+        "hslZones": [],
+        "colorWheels": {
+          "shadows": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          },
+          "midtones": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          },
+          "highlights": {
+            "hueShift": 25,
+            "saturation": 1.1
+          }
+        },
+        "hslCurves": {
+          "hueVsSat": [
+            {
+              "x": 0,
+              "y": 1
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "hueVsLum": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 0
+            }
+          ]
+        },
+        "curves": {
+          "master": [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 1.0,
+              "y": 1.0
+            }
+          ],
+          "red": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "green": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "blue": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ]
+        },
+        "brightness": 0.05,
+        "contrast": 1.04,
+        "saturation": 1.1
+      }
+    },
+    {
+      "id": "teal-dusk",
+      "name": "Teal Dusk",
+      "category": "Cool",
+      "blurb": "Cool shadows pulled toward teal, warm skin kept.",
+      "grade": {
+        "whiteBalance": {
+          "temperature": -0.35,
+          "tint": 0.05
+        },
+        "hslZones": [],
+        "colorWheels": {
+          "shadows": {
+            "hueShift": 30,
+            "saturation": 1.15
+          },
+          "midtones": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          },
+          "highlights": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          }
+        },
+        "hslCurves": {
+          "hueVsSat": [
+            {
+              "x": 0,
+              "y": 1
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "hueVsLum": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 0
+            }
+          ]
+        },
+        "curves": {
+          "master": [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 1.0,
+              "y": 1.0
+            }
+          ],
+          "red": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "green": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "blue": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ]
+        },
+        "brightness": 0.0,
+        "contrast": 1.12,
+        "saturation": 1.1
+      }
+    },
+    {
+      "id": "soft-fade",
+      "name": "Soft Fade",
+      "category": "Film",
+      "blurb": "Washed film look: lifted blacks, low contrast, muted colour.",
+      "grade": {
+        "whiteBalance": {
+          "temperature": 0.0,
+          "tint": 0.0
+        },
+        "hslZones": [],
+        "colorWheels": {
+          "shadows": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          },
+          "midtones": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          },
+          "highlights": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          }
+        },
+        "hslCurves": {
+          "hueVsSat": [
+            {
+              "x": 0,
+              "y": 1
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "hueVsLum": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 0
+            }
+          ]
+        },
+        "curves": {
+          "master": [
+            {
+              "x": 0.0,
+              "y": 0.08
+            },
+            {
+              "x": 0.5,
+              "y": 0.52
+            },
+            {
+              "x": 1.0,
+              "y": 0.95
+            }
+          ],
+          "red": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "green": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "blue": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ]
+        },
+        "brightness": 0.06,
+        "contrast": 0.82,
+        "saturation": 0.85
+      }
+    },
+    {
+      "id": "crimson-punch",
+      "name": "Crimson Punch",
+      "category": "Bold",
+      "blurb": "Reds turned up to full; contrast to match.",
+      "grade": {
+        "whiteBalance": {
+          "temperature": 0.15,
+          "tint": 0.05
+        },
+        "hslZones": [
+          {
+            "hue": "red",
+            "saturation": 1.5,
+            "lightness": 0.02
+          }
+        ],
+        "colorWheels": {
+          "shadows": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          },
+          "midtones": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          },
+          "highlights": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          }
+        },
+        "hslCurves": {
+          "hueVsSat": [
+            {
+              "x": 0,
+              "y": 1
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "hueVsLum": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 0
+            }
+          ]
+        },
+        "curves": {
+          "master": [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 1.0,
+              "y": 1.0
+            }
+          ],
+          "red": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "green": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "blue": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ]
+        },
+        "brightness": 0.0,
+        "contrast": 1.15,
+        "saturation": 1.18
+      }
+    },
+    {
+      "id": "ocean-deep",
+      "name": "Ocean Deep",
+      "category": "Cool",
+      "blurb": "Deep blue/cyan water tones, cool overall cast.",
+      "grade": {
+        "whiteBalance": {
+          "temperature": -0.45,
+          "tint": 0.1
+        },
+        "hslZones": [
+          {
+            "hue": "blue",
+            "saturation": 1.35,
+            "lightness": 0.0
+          },
+          {
+            "hue": "cyan",
+            "saturation": 1.3,
+            "lightness": 0.0
+          }
+        ],
+        "colorWheels": {
+          "shadows": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          },
+          "midtones": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          },
+          "highlights": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          }
+        },
+        "hslCurves": {
+          "hueVsSat": [
+            {
+              "x": 0,
+              "y": 1
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "hueVsLum": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 0
+            }
+          ]
+        },
+        "curves": {
+          "master": [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 1.0,
+              "y": 1.0
+            }
+          ],
+          "red": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "green": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "blue": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ]
+        },
+        "brightness": 0.0,
+        "contrast": 1.1,
+        "saturation": 1.12
+      }
+    },
+    {
+      "id": "honey-skin",
+      "name": "Honey Skin",
+      "category": "Portrait",
+      "blurb": "Warm, gentle skin tones; orange zone lifted slightly.",
+      "grade": {
+        "whiteBalance": {
+          "temperature": 0.3,
+          "tint": -0.05
+        },
+        "hslZones": [
+          {
+            "hue": "orange",
+            "saturation": 1.15,
+            "lightness": 0.05
+          }
+        ],
+        "colorWheels": {
+          "shadows": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          },
+          "midtones": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          },
+          "highlights": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          }
+        },
+        "hslCurves": {
+          "hueVsSat": [
+            {
+              "x": 0,
+              "y": 1
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "hueVsLum": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 0
+            }
+          ]
+        },
+        "curves": {
+          "master": [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 1.0,
+              "y": 1.0
+            }
+          ],
+          "red": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "green": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "blue": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ]
+        },
+        "brightness": 0.04,
+        "contrast": 1.03,
+        "saturation": 1.08
+      }
+    },
+    {
+      "id": "silver-frost",
+      "name": "Silver Frost",
+      "category": "Black & White",
+      "blurb": "Near-mono cold silver: most colour drained, bright lift.",
+      "grade": {
+        "whiteBalance": {
+          "temperature": -0.3,
+          "tint": 0.0
+        },
+        "hslZones": [],
+        "colorWheels": {
+          "shadows": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          },
+          "midtones": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          },
+          "highlights": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          }
+        },
+        "hslCurves": {
+          "hueVsSat": [
+            {
+              "x": 0,
+              "y": 1
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "hueVsLum": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 0
+            }
+          ]
+        },
+        "curves": {
+          "master": [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 1.0,
+              "y": 1.0
+            }
+          ],
+          "red": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "green": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "blue": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ]
+        },
+        "brightness": 0.08,
+        "contrast": 0.95,
+        "saturation": 0.55
+      }
+    },
+    {
+      "id": "vivid-market",
+      "name": "Vivid Market",
+      "category": "Bold",
+      "blurb": "Maximum shelf pop: saturation and contrast both up.",
+      "grade": {
+        "whiteBalance": {
+          "temperature": 0.1,
+          "tint": 0.0
+        },
+        "hslZones": [],
+        "colorWheels": {
+          "shadows": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          },
+          "midtones": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          },
+          "highlights": {
+            "hueShift": 0.0,
+            "saturation": 1.0
+          }
+        },
+        "hslCurves": {
+          "hueVsSat": [
+            {
+              "x": 0,
+              "y": 1
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "hueVsLum": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 0
+            }
+          ]
+        },
+        "curves": {
+          "master": [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 1.0,
+              "y": 1.0
+            }
+          ],
+          "red": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "green": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "blue": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ]
+        },
+        "brightness": 0.02,
+        "contrast": 1.18,
+        "saturation": 1.35
+      }
+    }
+  ]
+}
