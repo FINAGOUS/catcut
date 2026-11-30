@@ -35,6 +35,30 @@ public struct FilterPreset: Codable, Equatable {
     public func bakedLUT(size: Int = 17) throws -> CubeLUT {
         try buildColorLUT(grade, size: size)
     }
+
+    /// Hover thumbnail: the preset's baked LUT applied to a small
+    /// hue-sweep test strip — the same strip
+    /// `LUTLibrary.thumbnailPixels` uses, so preset and LUT thumbnails
+    /// agree. Rendered at runtime from the preset parameters; no
+    /// bundled images.
+    public func thumbnailPixels(width: Int = 64, height: Int = 16) throws -> [UInt8] {
+        let lut = try bakedLUT()
+        var out: [UInt8] = []
+        out.reserveCapacity(width * height * 4)
+        for y in 0..<height {
+            for x in 0..<width {
+                let h = Double(x) / Double(max(1, width - 1)) * 360
+                let l = 0.25 + 0.5 * Double(y) / Double(max(1, height - 1))
+                let (r, g, b) = hslToRGB(h: h, s: 0.9, l: l)
+                let o = lut.sample(r: r, g: g, b: b)
+                out.append(contentsOf: [
+                    UInt8(clamp01(o.r) * 255), UInt8(clamp01(o.g) * 255),
+                    UInt8(clamp01(o.b) * 255), 255,
+                ])
+            }
+        }
+        return out
+    }
 }
 
 public enum FilterPresets {
