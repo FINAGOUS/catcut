@@ -196,6 +196,14 @@ jobs:
         timeout-minutes: 10
         run: swift test --package-path macos --filter 'S10ContentTests' 2>&1 | tee -a macos-test.log
 
+      # S10 UI fixes, media library, feature completion, onboarding:
+      # layout/copy fixes (A), library/import/insert (fix 2),
+      # Speech + ESRGAN + Demucs (D), onboarding + shortcuts + float
+      # windows (integration).
+      - name: Test S10 UI fixes, media library, features, onboarding (S10)
+        timeout-minutes: 20
+        run: swift test --package-path macos --filter 'S10LayoutTests|S10MediaLibraryTests|S10FeaturesTests|S10OnboardingTests' 2>&1 | tee -a macos-test.log
+
       # S10 build-time demo media: 4K ProRes clips rendered with
       # AVFoundation (CoreGraphics-drawn frames, VideoToolbox ProRes
       # 422 LT encode). They are NOT in git (far too big for the
@@ -460,6 +468,7 @@ jobs:
             <key>LSMinimumSystemVersion</key><string>14.0</string>
             <key>NSPrincipalClass</key><string>NSApplication</string>
             <key>NSHighResolutionCapable</key><true/>
+          <key>NSSpeechRecognitionUsageDescription</key><string>用于将视频中的语音自动转写为字幕。识别优先在设备上进行。</string>
             <key>CFBundleDocumentTypes</key>
             <array>
               <dict>
