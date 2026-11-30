@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreMedia
 import Foundation
+import ImageIO
 
 // MARK: - Probe result
 //
@@ -326,6 +327,45 @@ public enum MediaImporter {
     /// Codecs AVFoundation cannot decode (VP9 / AV1 in a readable container).
     public static let unsupportedVideoCodecs: Set<String> = ["vp09", "vp08", "av01"]
 
+    /// Still-image extensions the importer accepts via ImageIO
+    /// (AVFoundation cannot probe files with no video/audio track).
+    public static let stillImageExtensions: Set<String> = ["png", "jpg", "jpeg", "heic"]
+
+    /// Default timeline length for an imported still image (trimmable
+    /// on the timeline once inserted).
+    public static let defaultStillDurationSeconds: Double = 5.0
+
+    /// Imports a still image via ImageIO: dimensions from the file,
+    /// default still duration, no proxy (stills need none). Throws
+    /// `.corruptFile` when the file is not a readable image.
+    public static func importStillImage(url: URL) throws -> (item: MediaItem, probe: ProbeResult) {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int else {
+            throw ImportFailure.corruptFile
+        }
+        var probe = ProbeResult()
+        probe.durationSeconds = defaultStillDurationSeconds
+        probe.width = width
+        probe.height = height
+        probe.warnings = ["Still image: shown for \(defaultStillDurationSeconds)s on the timeline (trimmable)."]
+        var item = MediaItem()
+        item.name = url.deletingPathExtension().lastPathComponent
+        item.path = url.path
+        item.kind = .image
+        item.durationSeconds = defaultStillDurationSeconds
+        item.width = width
+        item.height = height
+        item.codec = url.pathExtension.uppercased()
+        if let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64 {
+            item.fileSize = size
+        }
+        item.fileHash = try? MediaHash.sha256Hex(of: url)
+        item.probeWarnings = probe.warnings
+        return (item, probe)
+    }
+
     /// Probes the file and builds a MediaItem. Throws a readable
     /// ImportFailure for files that cannot be used; never crashes on
     /// malformed input.
@@ -333,8 +373,11 @@ public enum MediaImporter {
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw ImportFailure.fileNotFound(path: url.path)
         }
-        let probe = await MediaProber.probe(url: url)
         let ext = url.pathExtension.lowercased()
+        if stillImageExtensions.contains(ext) {
+            return try importStillImage(url: url)
+        }
+        let probe = await MediaProber.probe(url: url)
 
         if !probe.hasVideo && !probe.hasAudio {
             if unsupportedContainerExtensions.contains(ext) {
