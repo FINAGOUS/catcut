@@ -3,18 +3,19 @@ import XCTest
 
 // MARK: - Text style preset tests (S8, plan §1.5-1)
 //
-// Ten named presets on the existing text model (cue.style = preset
-// id). Every assertion is quantitative: counts, sizes, widths,
+// Fourteen named presets on the existing text model (cue.style =
+// preset id): the ten S8 originals plus four S10 title styles.
+// Every assertion is quantitative: counts, sizes, widths,
 // colours, ASS field positions.
 
 final class TextStylePresetTests: XCTestCase {
 
     // MARK: The table
 
-    func testExactlyTenPresetsWithUniqueIdsAndNames() {
-        XCTAssertEqual(TextStylePresets.all.count, 10)
-        XCTAssertEqual(Set(TextStylePresets.all.map { $0.id }).count, 10)
-        XCTAssertEqual(Set(TextStylePresets.all.map { $0.name }).count, 10)
+    func testExactlyFourteenPresetsWithUniqueIdsAndNames() {
+        XCTAssertEqual(TextStylePresets.all.count, 14)
+        XCTAssertEqual(Set(TextStylePresets.all.map { $0.id }).count, 14)
+        XCTAssertEqual(Set(TextStylePresets.all.map { $0.name }).count, 14)
     }
 
     func testPresetIdsAndNamesAreTheShippedSet() {
@@ -23,6 +24,7 @@ final class TextStylePresetTests: XCTestCase {
             "headline-pop", "clean-lower-third", "bold-outline",
             "soft-shadow", "news-bar", "karaoke-pop", "cinema-title",
             "neon-night", "minimal-caption", "warm-highlight",
+            "title-card", "top-banner", "quote-italic", "caption-bold",
         ])
         XCTAssertEqual(TextStylePresets.preset(id: "headline-pop")?.name, "Headline Pop")
         XCTAssertEqual(TextStylePresets.preset(named: "karaoke pop")?.id, "karaoke-pop")
@@ -31,10 +33,11 @@ final class TextStylePresetTests: XCTestCase {
     }
 
     func testEveryPresetHasDistinctSizeAndValidGeometry() {
-        // All ten font sizes differ (28–72 pt).
-        XCTAssertEqual(Set(TextStylePresets.all.map { $0.fontSize }).count, 10)
+        // Twelve distinct font sizes (28–88 pt); 40 pt is shared by
+        // three presets (news-bar, top-banner, quote-italic).
+        XCTAssertEqual(Set(TextStylePresets.all.map { $0.fontSize }).count, 12)
         XCTAssertEqual(TextStylePresets.all.map { $0.fontSize }.min(), 28)
-        XCTAssertEqual(TextStylePresets.all.map { $0.fontSize }.max(), 72)
+        XCTAssertEqual(TextStylePresets.all.map { $0.fontSize }.max(), 88)
         for style in TextStylePresets.all {
             XCTAssertTrue((0...1).contains(style.positionY), "\(style.id) positionY \(style.positionY)")
             XCTAssertGreaterThanOrEqual(style.strokeWidth, 0)
@@ -45,13 +48,13 @@ final class TextStylePresetTests: XCTestCase {
     }
 
     func testFeatureSpreadAcrossPresets() {
-        // Exactly one karaoke preset, four background-bar presets.
+        // Exactly one karaoke preset, five background-bar presets.
         XCTAssertEqual(TextStylePresets.all.filter { $0.karaoke }.count, 1)
         XCTAssertEqual(TextStylePresets.all.filter { $0.karaoke }.first?.id, "karaoke-pop")
-        XCTAssertEqual(TextStylePresets.all.filter { $0.backgroundBar }.count, 4)
+        XCTAssertEqual(TextStylePresets.all.filter { $0.backgroundBar }.count, 5)
         XCTAssertEqual(
             Set(TextStylePresets.all.filter { $0.backgroundBar }.map { $0.id }),
-            ["clean-lower-third", "news-bar", "minimal-caption", "warm-highlight"])
+            ["clean-lower-third", "news-bar", "minimal-caption", "warm-highlight", "top-banner"])
         // Stroke extremes: bold outline is the heaviest (6 pt),
         // minimal caption has none (0 pt).
         XCTAssertEqual(TextStylePresets.preset(id: "bold-outline")?.strokeWidth, 6)
@@ -105,7 +108,7 @@ final class TextStylePresetTests: XCTestCase {
     func testPresetsJSONRoundTrip() throws {
         let decoded = try JSONDecoder().decode([TextStyle].self, from: JSONEncoder().encode(TextStylePresets.all))
         XCTAssertEqual(decoded, TextStylePresets.all)
-        XCTAssertEqual(decoded.count, 10)
+        XCTAssertEqual(decoded.count, 14)
     }
 
     // MARK: Colours + ASS rendering
