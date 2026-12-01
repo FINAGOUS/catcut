@@ -154,6 +154,23 @@ final class S10FeaturesTests: XCTestCase {
 
     // MARK: - Karaoke burn-in
 
+    /// Bright pixels over the whole frame: a pixel counts when its
+    /// channels sum above 300/765 — i.e. text, not the black frame.
+    /// Same rule as S9TextExportTests.brightStats.
+    private func brightPixelCount(image: CGImage) -> Int {
+        guard let rgba = ColorRender.rgbaBytes(of: image) else { return 0 }
+        var count = 0
+        for y in 0..<rgba.height {
+            for x in 0..<rgba.width {
+                let o = (y * rgba.width + x) * 4
+                if Int(rgba.bytes[o]) + Int(rgba.bytes[o + 1]) + Int(rgba.bytes[o + 2]) > 300 {
+                    count += 1
+                }
+            }
+        }
+        return count
+    }
+
     private func karaokeTrack() -> SubtitleTrack {
         var track = SubtitleTrack()
         var cue = SubtitleCue(
@@ -173,9 +190,13 @@ final class S10FeaturesTests: XCTestCase {
         // second is not (white fill).
         let sung = SubtitleBurnIn.draw(track: karaoke, at: 0.5, onto: blank)
         XCTAssertNotNil(sung)
+        // karaoke-pop anchors at positionY 0.8, so its glyphs sit just
+        // above the bottom band — the band reads 0.0 even though the
+        // text is drawn (S9 premise, f59bd9d3). Visibility is a
+        // full-frame property: count bright pixels over the whole frame.
         XCTAssertGreaterThan(
-            SubtitleBurnIn.bottomBandBrightness(image: sung!), 0.015,
-            "karaoke must draw visible text into the bottom band")
+            brightPixelCount(image: sung!), 100,
+            "karaoke must draw visible text into the frame")
         // The same cue without word timestamps draws plain fill, so
         // the two renders must differ in pixels.
         var plainTrack = SubtitleTrack()
