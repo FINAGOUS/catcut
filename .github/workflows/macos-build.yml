@@ -171,8 +171,12 @@ jobs:
         timeout-minutes: 12
         run: swift test --package-path macos --filter 'MediaLibraryManagerTests|OptimizedMediaTests|CacheManagerTests' 2>&1 | tee -a macos-test.log
 
+      # S8c runs the bundled Real-ESRGAN model for real on the runner's
+      # CPU (no GPU/ANE), so its timeout has headroom for model compile
+      # plus a few tile predictions; the AI tests are trimmed to one
+      # tile prediction plus a 2-frame export for the same reason.
       - name: Test background render & export interpolation/upscale (S8c)
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: swift test --package-path macos --filter 'BackgroundRenderTests|ExportInterpolationTests|ExportUpscaleTests' 2>&1 | tee -a macos-test.log
 
       - name: Test filter presets, colour windows & beauty tracking (S8d)
