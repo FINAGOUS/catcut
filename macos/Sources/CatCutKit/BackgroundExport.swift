@@ -61,6 +61,13 @@ public final class BackgroundExportManager: ObservableObject {
     @Published public private(set) var jobs: [BackgroundExportJob] = []
     private var tasks: [UUID: Task<Void, Never>] = [:]
 
+    /// Serialises `jobs`/`tasks`: `start` appends from the caller's
+    /// thread while the detached task's `setState` runs on the main
+    /// actor — without this lock two near-simultaneous starts could
+    /// lose an append (a job vanishing from the list; S7 two-job test
+    /// flaked exactly that way in run 46601211804).
+    private let lock = NSLock()
+
     public init() {}
 
     /// Starts an export in the background and returns its job id
@@ -74,7 +81,9 @@ public final class BackgroundExportManager: ObservableObject {
         onComplete: ((Result<ExportReport, Error>) -> Void)? = nil
     ) -> UUID {
         let id = UUID()
+        lock.lock()
         jobs.append(BackgroundExportJob(id: id, settings: settings, state: .pending))
+        lock.unlock()
         let task = Task { [weak self] in
             guard let self else { return }
             await MainActor.run { self.setState(id: id, state: .running(progress: 0)) }
@@ -86,24 +95,32 @@ public final class BackgroundExportManager: ObservableObject {
                 }
                 await MainActor.run {
                     self.setState(id: id, state: .done(report: report))
+                    self.lock.lock()
                     self.tasks.removeValue(forKey: id)
+                    self.lock.unlock()
                 }
                 await MainActor.run { onComplete?(.success(report)) }
             } catch is CancellationError {
                 await MainActor.run {
                     self.setState(id: id, state: .cancelled)
+                    self.lock.lock()
                     self.tasks.removeValue(forKey: id)
+                    self.lock.unlock()
                 }
                 await MainActor.run { onComplete?(.failure(ExportError.cancelled)) }
             } catch {
                 await MainActor.run {
                     self.setState(id: id, state: .failed(error.localizedDescription))
+                    self.lock.lock()
                     self.tasks.removeValue(forKey: id)
+                    self.lock.unlock()
                 }
                 await MainActor.run { onComplete?(.failure(error)) }
             }
         }
+        lock.lock()
         tasks[id] = task
+        lock.unlock()
         return id
     }
 
@@ -113,20 +130,30 @@ public final class BackgroundExportManager: ObservableObject {
     /// `.running` until the runner returns — the cancel is still
     /// recorded as a task cancellation, never silently dropped.
     public func cancel(id: UUID) {
-        tasks[id]?.cancel()
+        lock.lock()
+        let task = tasks[id]
+        lock.unlock()
+        task?.cancel()
     }
 
     public func remove(id: UUID) {
-        tasks[id]?.cancel()
+        lock.lock()
+        let task = tasks[id]
         tasks.removeValue(forKey: id)
         jobs.removeAll { $0.id == id }
+        lock.unlock()
+        task?.cancel()
     }
 
     public func job(id: UUID) -> BackgroundExportJob? {
-        jobs.first { $0.id == id }
+        lock.lock()
+        defer { lock.unlock() }
+        return jobs.first { $0.id == id }
     }
 
     private func setState(id: UUID, state: BackgroundExportJobState) {
+        lock.lock()
+        defer { lock.unlock() }
         guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
         jobs[index].state = state
     }
