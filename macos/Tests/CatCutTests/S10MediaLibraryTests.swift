@@ -53,7 +53,7 @@ final class S10MediaLibraryTests: XCTestCase {
         XCTAssertEqual(store.items.count, 1)
         let item = try XCTUnwrap(store.items.first)
         XCTAssertEqual(item.kind, .video)
-        XCTAssertEqual(item.durationSeconds, 2.0, accuracy: 0.1)
+        XCTAssertEqual(item.durationSeconds ?? -1, 2.0, accuracy: 0.1)
         XCTAssertEqual(item.width, 1280)
         XCTAssertEqual(item.height, 720)
     }
@@ -114,8 +114,8 @@ final class S10MediaLibraryTests: XCTestCase {
     func testStillImageDecodesToPixelBuffer() async throws {
         let url = try makePNG(name: "decode.png", width: 32, height: 24)
         let decoded = try await VideoDecoder(url: url).frame(at: 0)
-        XCTAssertEqual(decoded.pixelBuffer.width, 32)
-        XCTAssertEqual(decoded.pixelBuffer.height, 24)
+        XCTAssertEqual(CVPixelBufferGetWidth(decoded.pixelBuffer), 32)
+        XCTAssertEqual(CVPixelBufferGetHeight(decoded.pixelBuffer), 24)
         XCTAssertEqual(decoded.pathUsed, .softwareAVFoundation)
     }
 
