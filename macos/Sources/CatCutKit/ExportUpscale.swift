@@ -109,6 +109,6 @@ public enum ExportUpscaler {
     ) throws -> [UInt8] {
         try SuperResolution.upscaleWithModel(
             rgba: rgba, width: width, height: height,
-            targetWidth: target.width, targetHeight: targetHeight)
+            targetWidth: targetWidth, targetHeight: targetHeight)
     }
 }
