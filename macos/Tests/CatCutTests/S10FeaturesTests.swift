@@ -63,7 +63,7 @@ final class S10FeaturesTests: XCTestCase {
         XCTAssertEqual(cues[0].endSeconds, 1.0, accuracy: 1e-9)
         XCTAssertEqual(cues[0].words?.count, 2)
         XCTAssertEqual(cues[0].words?[0].word, "你好")
-        XCTAssertEqual(cues[0].words?[1].startSeconds, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(cues[0].words?[1].startSeconds ?? -1, 0.5, accuracy: 1e-9)
     }
 
     func testCueBuilderSplitsOnLongGap() {
