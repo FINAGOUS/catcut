@@ -775,7 +775,7 @@ public struct ColorWheelDisc: View {
             .gesture(DragGesture().onChanged { value in
                 let dx = value.location.x - center.x
                 let dy = value.location.y - center.y
-                hueShift = atan2(dy, dx) * 180 / Double.pi
+                hueShift = Double(atan2(dy, dx)) * 180 / Double.pi
                 saturation = 1 + min(3, max(0, sqrt(dx * dx + dy * dy) / radius)) * 2
             })
         }
