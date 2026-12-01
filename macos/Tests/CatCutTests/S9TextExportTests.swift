@@ -299,15 +299,23 @@ final class S9TextExportTests: XCTestCase {
         let upscaled = try ExportUpscaler.upscaleFrame(red, options: try XCTUnwrap(model.upscale))
         XCTAssertEqual(upscaled.width, 32)
         XCTAssertEqual(upscaled.height, 32)
-        // AI mode: the dialog selection flows downstream, and the
-        // export path refuses it honestly — never a fake AI result.
+        // AI mode: the dialog selection flows downstream. S10 bundles
+        // the Real-ESRGAN model, so with it present the export path
+        // runs it for real; without a model it still refuses honestly
+        // — never a fake AI result either way.
         model.upscaleMode = .ai
         XCTAssertEqual(model.settings.upscale?.mode, .ai)
         XCTAssertEqual(model.settings.upscale?.scale, 4)
         XCTAssertNil(model.validate(), "AI mode is refused at export, not by settings validation")
-        XCTAssertThrowsError(
-            try ExportUpscaler.upscaleFrame(red, options: try XCTUnwrap(model.upscale))) { error in
-            XCTAssertEqual(error as? AIAutomationError, .upscaleModelNotAvailable)
+        if SuperResolution.bundledModelAvailable {
+            let aiUpscaled = try ExportUpscaler.upscaleFrame(red, options: try XCTUnwrap(model.upscale))
+            XCTAssertEqual(aiUpscaled.width, 32)
+            XCTAssertEqual(aiUpscaled.height, 32)
+        } else {
+            XCTAssertThrowsError(
+                try ExportUpscaler.upscaleFrame(red, options: try XCTUnwrap(model.upscale))) { error in
+                XCTAssertEqual(error as? AIAutomationError, .upscaleModelNotAvailable)
+            }
         }
         model.upscaleEnabled = false
         XCTAssertNil(model.upscale)
