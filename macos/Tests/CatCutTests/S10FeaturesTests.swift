@@ -173,11 +173,20 @@ final class S10FeaturesTests: XCTestCase {
 
     private func karaokeTrack() -> SubtitleTrack {
         var track = SubtitleTrack()
+        // Latin words, not CJK: the CI runner has no CJK font cascade,
+        // so Chinese glyphs render as nothing there (run 46631062350:
+        // brightPixelCount 0 while the Latin S9 karaoke test passes).
+        // The suite already skips its Chinese TTS test for missing
+        // system Chinese resources on this runner. The karaoke feature
+        // itself (highlight moves with time) is language-independent,
+        // and Chinese word-splitting is covered by the cue-builder
+        // tests above, which do not render. On a real Mac (PingFang
+        // installed) the same draw path renders CJK normally.
         var cue = SubtitleCue(
-            startSeconds: 0, endSeconds: 2, text: "你好 世界", style: "karaoke-pop")
+            startSeconds: 0, endSeconds: 2, text: "HELLO WORLD", style: "karaoke-pop")
         cue.words = [
-            WordTimestamp(word: "你好", startSeconds: 0, endSeconds: 1),
-            WordTimestamp(word: "世界", startSeconds: 1, endSeconds: 2),
+            WordTimestamp(word: "HELLO", startSeconds: 0, endSeconds: 1),
+            WordTimestamp(word: "WORLD", startSeconds: 1, endSeconds: 2),
         ]
         track.cues = [cue]
         return track
@@ -191,9 +200,10 @@ final class S10FeaturesTests: XCTestCase {
         let sung = SubtitleBurnIn.draw(track: karaoke, at: 0.5, onto: blank)
         XCTAssertNotNil(sung)
         // karaoke-pop anchors at positionY 0.8, so its glyphs sit just
-        // above the bottom band — the band reads 0.0 even though the
-        // text is drawn (S9 premise, f59bd9d3). Visibility is a
-        // full-frame property: count bright pixels over the whole frame.
+        // above the bottom band — measure visibility over the whole
+        // frame, not the band. (Earlier this test used CJK words and
+        // read 0 bright pixels: the runner renders no CJK glyphs at
+        // all, so the words were never drawn — see karaokeTrack.)
         XCTAssertGreaterThan(
             brightPixelCount(image: sung!), 100,
             "karaoke must draw visible text into the frame")
@@ -201,7 +211,7 @@ final class S10FeaturesTests: XCTestCase {
         // the two renders must differ in pixels.
         var plainTrack = SubtitleTrack()
         plainTrack.cues = [SubtitleCue(
-            startSeconds: 0, endSeconds: 2, text: "你好 世界", style: "karaoke-pop")]
+            startSeconds: 0, endSeconds: 2, text: "HELLO WORLD", style: "karaoke-pop")]
         let plain = SubtitleBurnIn.draw(track: plainTrack, at: 0.5, onto: blank)
         XCTAssertNotNil(plain)
         XCTAssertGreaterThan(
