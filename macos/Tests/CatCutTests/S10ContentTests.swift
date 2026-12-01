@@ -295,12 +295,12 @@ final class S10ContentTests: XCTestCase {
             XCTAssertEqual(entry["category"] as? String, preset.category)
             XCTAssertEqual(entry["blurb"] as? String, preset.blurb)
             let grade = entry["grade"] as? [String: Any]
-            XCTAssertEqual(grade?["brightness"] as? Double, preset.grade.brightness, accuracy: 1e-9, preset.id)
-            XCTAssertEqual(grade?["contrast"] as? Double, preset.grade.contrast, accuracy: 1e-9, preset.id)
-            XCTAssertEqual(grade?["saturation"] as? Double, preset.grade.saturation, accuracy: 1e-9, preset.id)
+            XCTAssertEqual(grade?["brightness"] as? Double ?? -1, preset.grade.brightness, accuracy: 1e-9, preset.id)
+            XCTAssertEqual(grade?["contrast"] as? Double ?? -1, preset.grade.contrast, accuracy: 1e-9, preset.id)
+            XCTAssertEqual(grade?["saturation"] as? Double ?? -1, preset.grade.saturation, accuracy: 1e-9, preset.id)
             let wb = grade?["whiteBalance"] as? [String: Any]
-            XCTAssertEqual(wb?["temperature"] as? Double, preset.grade.whiteBalance.temperature, accuracy: 1e-9, preset.id)
-            XCTAssertEqual(wb?["tint"] as? Double, preset.grade.whiteBalance.tint, accuracy: 1e-9, preset.id)
+            XCTAssertEqual(wb?["temperature"] as? Double ?? -1, preset.grade.whiteBalance.temperature, accuracy: 1e-9, preset.id)
+            XCTAssertEqual(wb?["tint"] as? Double ?? -1, preset.grade.whiteBalance.tint, accuracy: 1e-9, preset.id)
         }
 
         let transitions = try catalogue("transition-presets")
@@ -315,7 +315,7 @@ final class S10ContentTests: XCTestCase {
             XCTAssertEqual(entry["displayName"] as? String, preset.displayName, kind)
             XCTAssertEqual(entry["category"] as? String, preset.category, kind)
             XCTAssertEqual(entry["blurb"] as? String, preset.blurb, kind)
-            XCTAssertEqual(entry["defaultDurationSeconds"] as? Double,
+            XCTAssertEqual(entry["defaultDurationSeconds"] as? Double ?? -1,
                            preset.defaultDurationSeconds, accuracy: 1e-9, kind)
         }
 
@@ -325,9 +325,9 @@ final class S10ContentTests: XCTestCase {
             XCTAssertEqual(entry["id"] as? String, template.style.id)
             XCTAssertEqual(entry["name"] as? String, template.style.name)
             XCTAssertEqual(entry["role"] as? String, template.role)
-            XCTAssertEqual(entry["suggestedDurationSeconds"] as? Double,
+            XCTAssertEqual(entry["suggestedDurationSeconds"] as? Double ?? -1,
                            template.suggestedDurationSeconds, accuracy: 1e-9, template.style.id)
-            XCTAssertEqual(entry["fontSize"] as? Double, template.style.fontSize, accuracy: 1e-9, template.style.id)
+            XCTAssertEqual(entry["fontSize"] as? Double ?? -1, template.style.fontSize, accuracy: 1e-9, template.style.id)
             XCTAssertEqual(entry["fontName"] as? String, template.style.fontName, template.style.id)
         }
     }
