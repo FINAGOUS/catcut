@@ -259,7 +259,7 @@ public enum CoreMLSuperResolution {
             throw AIAutomationError.invalidInput("AI upscale could not build a pixel buffer for a tile")
         }
         let input = try MLDictionaryFeatureProvider(dictionary: [
-            inputFeatureName: MLFeatureValue(image: inputBuffer),
+            inputFeatureName: MLFeatureValue(pixelBuffer: inputBuffer),
         ])
         let output: MLFeatureProvider
         do {
@@ -268,8 +268,8 @@ public enum CoreMLSuperResolution {
             throw AIAutomationError.invalidInput("AI upscale prediction failed: \(error.localizedDescription)")
         }
         guard let outBuffer = output.featureValue(for: outputFeatureName)?.imageBufferValue,
-              outBuffer.width == tileSize * nativeScale,
-              outBuffer.height == tileSize * nativeScale else {
+              CVPixelBufferGetWidth(outBuffer) == tileSize * nativeScale,
+              CVPixelBufferGetHeight(outBuffer) == tileSize * nativeScale else {
             throw AIAutomationError.invalidInput("AI upscale returned an unexpected output image")
         }
         guard let outImage = cgImage(from: outBuffer) else {
