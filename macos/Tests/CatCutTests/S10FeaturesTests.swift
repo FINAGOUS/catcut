@@ -566,8 +566,10 @@ final class S10FeaturesTests: XCTestCase {
     func testWeightPartsReassembleToPinnedSHA() throws {
         // The six shipped parts must reassemble to the pinned
         // weight.bin SHA-256; the separator refuses anything else.
+        // The weight lives at Data/com.apple.CoreML/weights/ inside
+        // the package (same layout the loader itself uses).
         let url = try DemucsSeparator.preparedPackageURL()
-        let weightURL = url.appendingPathComponent("weights/weight.bin")
+        let weightURL = url.appendingPathComponent("Data/com.apple.CoreML/weights/weight.bin")
         XCTAssertTrue(FileManager.default.fileExists(atPath: weightURL.path),
                       "weight.bin must exist after reassembly")
         let hash = DemucsSeparator.sha256(of: weightURL)
