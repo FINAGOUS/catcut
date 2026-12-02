@@ -482,8 +482,15 @@ public enum SubtitleBurnIn {
             return attrs
         }
         // Measure each word (plus its trailing space) with
-        // typographic bounds, so the space counts towards the
-        // advance; the total sets the alignment origin and the bar.
+        // glyph-path bounds — the same measurement drawLine uses.
+        // Typographic bounds measured these word lines as zero-width
+        // on the CI runner, so this path hit the guard below and drew
+        // nothing (brightPixelCount 0 in runs #13/#17); glyph-path
+        // bounds are proven on this runner by the S9 burn-in tests.
+        // A trailing space has no glyph path, so its advance comes
+        // from the font itself — otherwise the words would run
+        // together.
+        let spaceAdvance = spaceAdvanceWidth(font: font)
         let fillAttrs = attributes(fill: style.fill)
         var layouts: [(text: String, width: CGFloat)] = []
         var totalWidth: CGFloat = 0
@@ -491,7 +498,8 @@ public enum SubtitleBurnIn {
             let text = word.word + (index < words.count - 1 ? " " : "")
             let line = CTLineCreateWithAttributedString(
                 NSAttributedString(string: text, attributes: fillAttrs))
-            let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+            let bounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+            let width = bounds.width + (index < words.count - 1 ? spaceAdvance : 0)
             layouts.append((text: text, width: width))
             totalWidth += width
         }
@@ -575,6 +583,21 @@ public enum SubtitleBurnIn {
         if style.italic { traits.insert(.italicTrait) }
         guard !traits.isEmpty else { return base }
         return CTFontCreateCopyWithSymbolicTraits(base, size, nil, traits, traits) ?? base
+    }
+
+    /// Advance width of a single space in `font` (CoreText glyph
+    /// advance). Glyph-path bounds exclude trailing whitespace, so
+    /// the inter-word gap is measured from the font; falls back to a
+    /// quarter-em when the font has no space glyph.
+    private static func spaceAdvanceWidth(font: CTFont) -> CGFloat {
+        var glyph = CGGlyph()
+        var scalar: UniChar = 0x20 // space
+        guard CTFontGetGlyphsForCharacters(font, &scalar, &glyph, 1) else {
+            return CTFontGetSize(font) * 0.25
+        }
+        var advance = CGSize.zero
+        CTFontGetAdvancesForGlyphs(font, .default, &glyph, &advance, 1)
+        return advance.width > 0 ? advance.width : CTFontGetSize(font) * 0.25
     }
 
     private static func cgColor(_ color: TextColor) -> CGColor {
