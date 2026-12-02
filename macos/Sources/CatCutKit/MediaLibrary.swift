@@ -45,6 +45,12 @@ public final class MediaLibraryStore: ObservableObject {
                 .appendingPathComponent("com.catcut.macos")
                 ?? FileManager.default.temporaryDirectory.appendingPathComponent("com.catcut.macos")
         }
+        // The store owns this directory: create it here so the
+        // library is usable straight after init (a fresh machine has
+        // no ~/Library/Caches/com.catcut.macos yet — the S10 test
+        // caught that init left it missing).
+        try? FileManager.default.createDirectory(
+            at: self.cacheDirectory, withIntermediateDirectories: true)
         self.cacheManager = CacheManager(cacheDirectory: self.cacheDirectory)
     }
 
