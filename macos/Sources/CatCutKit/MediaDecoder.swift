@@ -119,7 +119,14 @@ public final class VideoDecoder {
 
     public func frame(at seconds: Double) async throws -> DecodedFrame {
         let asset = AVAsset(url: url)
-        guard let videoTrack = try await asset.loadTracks(withMediaType: .video).first else {
+        // loadTracks itself throws for a still image (AVFoundation
+        // -11828 "Cannot Open") instead of returning an empty list,
+        // so a throw must fall through to the ImageIO path below
+        // exactly like "no video track" does. A genuinely unreadable
+        // video still ends in .noStreams: stillImagePixelBuffer
+        // returns nil for non-images.
+        let videoTrack = (try? await asset.loadTracks(withMediaType: .video))?.first
+        guard let videoTrack else {
             // No video track: a still image decodes via ImageIO instead.
             if let still = await Self.stillImagePixelBuffer(url: url) {
                 return DecodedFrame(
