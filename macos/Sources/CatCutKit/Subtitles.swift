@@ -481,15 +481,11 @@ public enum SubtitleBurnIn {
             }
             return attrs
         }
-        // Measure each word (plus its trailing space) with
-        // glyph-path bounds — the same measurement drawLine uses.
-        // Typographic bounds measured these word lines as zero-width
-        // on the CI runner, so this path hit the guard below and drew
-        // nothing (brightPixelCount 0 in runs #13/#17); glyph-path
-        // bounds are proven on this runner by the S9 burn-in tests.
-        // A trailing space has no glyph path, so its advance comes
-        // from the font itself — otherwise the words would run
-        // together.
+        // Word widths are for the highlight pass only (each word's
+        // x offset); the base text below is drawn as one line, exactly
+        // like drawLine. A trailing space has no glyph path, so its
+        // advance comes from the font itself — otherwise the words
+        // would run together.
         let spaceAdvance = spaceAdvanceWidth(font: font)
         let fillAttrs = attributes(fill: style.fill)
         var layouts: [(text: String, width: CGFloat)] = []
@@ -504,11 +500,20 @@ public enum SubtitleBurnIn {
             totalWidth += width
         }
         guard totalWidth > 0 else { return }
+        // The full line, measured and positioned exactly like
+        // drawLine does — run #19 proved the per-word CTLines in
+        // pass 1 drew no bright pixels (0, while the identical
+        // single-line draw in drawLine does), and the per-word lines
+        // are the only structural difference between the two paths.
+        let fullText = words.map { $0.word }.joined(separator: " ")
+        let fullLine = CTLineCreateWithAttributedString(
+            NSAttributedString(string: fullText, attributes: fillAttrs))
+        let fullBounds = CTLineGetBoundsWithOptions(fullLine, .useGlyphPathBounds)
         let x: CGFloat
         switch style.alignment {
         case .left: x = 20
-        case .right: x = frameWidth - totalWidth - 20
-        case .center: x = (frameWidth - totalWidth) / 2
+        case .right: x = frameWidth - fullBounds.width - 20
+        case .center: x = (frameWidth - fullBounds.width) / 2
         }
         let lineHeight = CTFontGetAscent(font) + CTFontGetDescent(font) + CTFontGetLeading(font)
         context.saveGState()
@@ -525,24 +530,18 @@ public enum SubtitleBurnIn {
             let barRect = CGRect(
                 x: x - pad,
                 y: baseline - CTFontGetDescent(font) - pad,
-                width: totalWidth + pad * 2,
+                width: fullBounds.width + pad * 2,
                 height: lineHeight + pad * 2)
             context.setFillColor(cgColor(style.background))
             context.fill(barRect)
         }
-        // Pass 1: every word in fill.
-        var cursor = x
-        for layout in layouts {
-            let line = CTLineCreateWithAttributedString(
-                NSAttributedString(string: layout.text, attributes: fillAttrs))
-            context.textPosition = CGPoint(x: cursor, y: baseline)
-            CTLineDraw(line, context)
-            cursor += layout.width
-        }
+        // Pass 1: the whole line in fill, as one line (see above).
+        context.textPosition = CGPoint(x: x, y: baseline)
+        CTLineDraw(fullLine, context)
         // Pass 2: sung parts in highlight, shadow cleared.
         context.setShadow(offset: .zero, blur: 0, color: nil)
         let highlightAttrs = attributes(fill: style.karaokeHighlight)
-        cursor = x
+        var cursor = x
         for (index, layout) in layouts.enumerated() {
             let word = words[index]
             if time >= word.endSeconds {
