@@ -201,12 +201,11 @@ final class S10FeaturesTests: XCTestCase {
         XCTAssertNotNil(sung)
         // karaoke-pop anchors at positionY 0.8, so its glyphs sit just
         // above the bottom band — measure visibility over the whole
-        // frame, not the band. (Earlier this test used CJK words and
-        // read 0 bright pixels: the runner renders no CJK glyphs at
-        // all, so the words were never drawn — see karaokeTrack.)
+        // frame, not the band.
+        let sungBright = brightPixelCount(image: sung!)
         XCTAssertGreaterThan(
-            brightPixelCount(image: sung!), 100,
-            "karaoke must draw visible text into the frame")
+            sungBright, 100,
+            "karaoke must draw visible text into the frame (brightPixelCount=\(sungBright))")
         // The same cue without word timestamps draws plain fill, so
         // the two renders must differ in pixels.
         var plainTrack = SubtitleTrack()
@@ -214,6 +213,16 @@ final class S10FeaturesTests: XCTestCase {
             startSeconds: 0, endSeconds: 2, text: "HELLO WORLD", style: "karaoke-pop")]
         let plain = SubtitleBurnIn.draw(track: plainTrack, at: 0.5, onto: blank)
         XCTAssertNotNil(plain)
+        // Localization probe (run #20): the plain fill goes through
+        // the shared drawLine path with the same style at the same
+        // 640x360 / 16pt size. If this is also 0, the failure is in
+        // the shared size-dependent rendering, not in drawKaraokeLine
+        // (run #20 proved pass 1 redrawn as a single line, exactly
+        // like drawLine, still reads 0).
+        let plainBright = brightPixelCount(image: plain!)
+        XCTAssertGreaterThan(
+            plainBright, 100,
+            "plain karaoke-pop at 640x360 must draw visible text too (brightPixelCount=\(plainBright), karaoke sung=\(sungBright))")
         XCTAssertGreaterThan(
             maxChannelDiff(sung!, plain!), 0,
             "karaoke with words must render differently from plain fill")
@@ -221,9 +230,24 @@ final class S10FeaturesTests: XCTestCase {
         // change with time.
         let later = SubtitleBurnIn.draw(track: karaoke, at: 1.5, onto: blank)
         XCTAssertNotNil(later)
+        let laterBright = brightPixelCount(image: later!)
         XCTAssertGreaterThan(
             maxChannelDiff(sung!, later!), 0,
             "karaoke highlight must move as time advances")
+        // Localization probe: same karaoke track at 1280x720, where
+        // S9 proved the drawLine path draws bright pixels. If this is
+        // bright while 640x360 is not, the failure is size-dependent
+        // (prime suspect: strokeWidth is the only preset parameter
+        // not scaled with the frame — a 2pt black stroke on 16pt
+        // glyphs is proportionally 3x thicker than on 48pt).
+        let bigBlank = Exporter.blankImage(width: 1280, height: 720)
+        let big = SubtitleBurnIn.draw(track: karaoke, at: 0.5, onto: bigBlank)
+        XCTAssertNotNil(big)
+        let bigBright = brightPixelCount(image: big!)
+        print("karaoke bright pixels: 640x360 sung=\(sungBright) plain=\(plainBright) later=\(laterBright); 1280x720 sung=\(bigBright)")
+        XCTAssertGreaterThan(
+            bigBright, 100,
+            "karaoke at 1280x720 must draw visible text (brightPixelCount=\(bigBright); 640x360 sung=\(sungBright) plain=\(plainBright))")
     }
 
     // MARK: - SubtitleCue words round-trip
