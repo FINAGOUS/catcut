@@ -403,9 +403,14 @@ public enum SubtitleBurnIn {
         }
         if let style, style.strokeWidth > 0 {
             // CoreText stroke width is a percentage of the font size
-            // (negative = fill + stroke); the preset stores points.
+            // (negative = fill + stroke); the preset stores 1080p
+            // points, so it scales with the frame like fontSize does.
+            // Without the scale the absolute stroke stays 2pt at any
+            // frame size and swallows 16pt glyphs whole (run #21:
+            // plain karaoke-pop at 640x360 read 0 bright pixels,
+            // 1280x720 read 1221).
             attributes[NSAttributedString.Key(kCTStrokeWidthAttributeName as String)] =
-                -CGFloat(style.strokeWidth) / fontSize * 100
+                -CGFloat(style.strokeWidth) * scale / fontSize * 100
             attributes[NSAttributedString.Key(kCTStrokeColorAttributeName as String)] = cgColor(style.stroke)
         }
         let attributed = NSAttributedString(string: text, attributes: attributes)
@@ -475,8 +480,10 @@ public enum SubtitleBurnIn {
                 attrs[.kern] = CGFloat(style.tracking) * scale
             }
             if style.strokeWidth > 0 {
+                // Stroke scales with the frame (see drawLine): an
+                // unscaled 2pt stroke swallows 16pt glyphs whole.
                 attrs[NSAttributedString.Key(kCTStrokeWidthAttributeName as String)] =
-                    -CGFloat(style.strokeWidth) / fontSize * 100
+                    -CGFloat(style.strokeWidth) * scale / fontSize * 100
                 attrs[NSAttributedString.Key(kCTStrokeColorAttributeName as String)] = cgColor(style.stroke)
             }
             return attrs
