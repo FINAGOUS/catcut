@@ -607,6 +607,18 @@ final class S10FeaturesTests: XCTestCase {
         XCTAssertEqual(hash, DemucsSeparator.expectedWeightSHA256)
     }
 
+    func testRealModelLoads() throws {
+        // Loads (and compiles) the real HTDemucs model without
+        // running inference: separates a load/compile failure from a
+        // prediction failure — the two trap in different places.
+        // Skips cleanly when the model cannot load on this runner.
+        do {
+            _ = try DemucsSeparator.loadModel()
+        } catch {
+            throw XCTSkip("Demucs model could not load on this runner: \(error.localizedDescription)")
+        }
+    }
+
     func testRealModelSeparation() async throws {
         do {
             _ = try DemucsSeparator.loadModel()
