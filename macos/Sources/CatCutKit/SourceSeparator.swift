@@ -504,7 +504,14 @@ public enum DemucsSeparator {
         config.computeUnits = .cpuOnly
         let compiled: URL
         do {
-            compiled = try MLModel.compileModel(at: packageURL)
+            // Compile with the same cpuOnly configuration the load
+            // below uses: the default compile targets every compute
+            // unit including the Neural Engine, which a headless CI
+            // runner VM does not have — and the real-model test
+            // trapped (SIGTRAP) in load/separate on runs #10/#13/#17
+            // instead of failing cleanly. Keep compile and load on
+            // the same units.
+            compiled = try MLModel.compileModel(at: packageURL, configuration: config)
         } catch {
             throw SourceSeparationError.predictionFailed(
                 "could not compile the separation model: \(error.localizedDescription)")
